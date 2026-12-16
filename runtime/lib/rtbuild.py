@@ -1396,6 +1396,81 @@ def layer_descriptor(stats):
             "tarBytes": stats["tarBytes"], "tarSha256": stats["tarSha256"]}
 
 
+def read_ubuntu(base_path, entries, report, drop):
+    # 1. Ubuntu Base
+    hardlinks = []
+    with tarfile.open(base_path, "r:gz") as t:
+        for m in t:
+            p = norm_member(m.name)
+            if not p:
+                continue
+            if base_drop(p):
+                drop("ubuntu-docs-caches", p, m.size)
+                continue
+            if m.isdir():
+                entries[p] = Entry("dir", m.mode, origin="ubuntu")
+            elif m.isreg():
+                entries[p] = Entry("file", m.mode, data=t.extractfile(m).read(), origin="ubuntu")
+            elif m.issym():
+                entries[p] = Entry("symlink", 0o777, link=m.linkname, origin="ubuntu")
+            elif m.islnk():
+                hardlinks.append((p, norm_member(m.linkname), m.mode))
+            else:
+                drop("device-or-fifo", p, 0)
+    for p, target, mode in hardlinks:  # hard links become independent copies
+        src = entries.get(target)
+        if src is None or src.kind != "file":
+            raise SystemExit("hard link %s -> %s has no regular-file target" % (p, target))
+        entries[p] = Entry("file", mode, data=src.data, origin="ubuntu")
+        report["convertedHardlinks"].append("%s -> %s" % (p, target))
+
+
+def normalize_tree(entries, report):
+    # 6. Implicit parents, symlink normalisation, mode normalisation
+    for p in list(entries):
+        parent = posixpath.dirname(p)
+        while parent and parent not in entries:
+            entries[parent] = Entry("dir", 0o755, origin="implicit")
+            parent = posixpath.dirname(parent)
+    symlinks = {p for p, e in entries.items() if e.kind == "symlink"}
+    for p in entries:
+        anc = posixpath.dirname(p)
+        while anc:
+            if anc in symlinks:
+                raise SystemExit("member %s lies under symlink %s" % (p, anc))
+            if entries[anc].kind != "dir":
+                raise SystemExit("member %s lies under non-directory %s" % (p, anc))
+            anc = posixpath.dirname(anc)
+    for p in symlinks:
+        e = entries[p]
+        target = e.link
+        here = posixpath.dirname(p)
+        if target.startswith("/"):
+            resolved = posixpath.normpath(target.lstrip("/")) if target.strip("/") else "."
+            report["relativizedSymlinks"] += 1
+        else:
+            stack = here.split("/") if here else []
+            for part in target.split("/"):
+                if part in ("", "."):
+                    continue
+                if part == "..":
+                    if stack:
+                        stack.pop()
+                else:
+                    stack.append(part)
+            resolved = "/".join(stack) or "."
+        rel = posixpath.relpath(resolved, here or ".")
+        if rel != target:
+            e.link = rel
+        if posixpath.normpath(posixpath.join(here, e.link)).startswith(".."):
+            raise SystemExit("symlink escapes root: %s -> %s" % (p, e.link))
+    for e in entries.values():
+        if e.kind == "dir":
+            e.mode = (e.mode & 0o1777) | 0o700
+        elif e.kind == "file":
+            e.mode = (e.mode & 0o777) | 0o600
+
+
 def cmd_assemble(args):
     abi = args.abi
     layered = args.base_out is not None or args.engine_out is not None
@@ -1430,32 +1505,7 @@ def cmd_assemble(args):
     runtime_info["upgrade"] = upgrade
     report["upgrade"] = upgrade
 
-    # 1. Ubuntu Base
-    hardlinks = []
-    with tarfile.open(args.base, "r:gz") as t:
-        for m in t:
-            p = norm_member(m.name)
-            if not p:
-                continue
-            if base_drop(p):
-                drop("ubuntu-docs-caches", p, m.size)
-                continue
-            if m.isdir():
-                entries[p] = Entry("dir", m.mode, origin="ubuntu")
-            elif m.isreg():
-                entries[p] = Entry("file", m.mode, data=t.extractfile(m).read(), origin="ubuntu")
-            elif m.issym():
-                entries[p] = Entry("symlink", 0o777, link=m.linkname, origin="ubuntu")
-            elif m.islnk():
-                hardlinks.append((p, norm_member(m.linkname), m.mode))
-            else:
-                drop("device-or-fifo", p, 0)
-    for p, target, mode in hardlinks:  # hard links become independent copies
-        src = entries.get(target)
-        if src is None or src.kind != "file":
-            raise SystemExit("hard link %s -> %s has no regular-file target" % (p, target))
-        entries[p] = Entry("file", mode, data=src.data, origin="ubuntu")
-        report["convertedHardlinks"].append("%s -> %s" % (p, target))
+    read_ubuntu(args.base, entries, report, drop)
 
     # 1b. extra Architecture: all packages (e.g. tzdata), registered in the dpkg database
     for deb in args.deb or []:
@@ -1690,49 +1740,7 @@ def cmd_assemble(args):
     entries["opt/dsh-go/direct/native-addons.json"] = Entry(
         "file", 0o644, data=(json.dumps(direct_native_inventory(entries), sort_keys=True) + "\n").encode(), origin="overlay")
 
-    # 6. Implicit parents, symlink normalisation, mode normalisation
-    for p in list(entries):
-        parent = posixpath.dirname(p)
-        while parent and parent not in entries:
-            entries[parent] = Entry("dir", 0o755, origin="implicit")
-            parent = posixpath.dirname(parent)
-    symlinks = {p for p, e in entries.items() if e.kind == "symlink"}
-    for p in entries:
-        anc = posixpath.dirname(p)
-        while anc:
-            if anc in symlinks:
-                raise SystemExit("member %s lies under symlink %s" % (p, anc))
-            if entries[anc].kind != "dir":
-                raise SystemExit("member %s lies under non-directory %s" % (p, anc))
-            anc = posixpath.dirname(anc)
-    for p in symlinks:
-        e = entries[p]
-        target = e.link
-        here = posixpath.dirname(p)
-        if target.startswith("/"):
-            resolved = posixpath.normpath(target.lstrip("/")) if target.strip("/") else "."
-            report["relativizedSymlinks"] += 1
-        else:
-            stack = here.split("/") if here else []
-            for part in target.split("/"):
-                if part in ("", "."):
-                    continue
-                if part == "..":
-                    if stack:
-                        stack.pop()
-                else:
-                    stack.append(part)
-            resolved = "/".join(stack) or "."
-        rel = posixpath.relpath(resolved, here or ".")
-        if rel != target:
-            e.link = rel
-        if posixpath.normpath(posixpath.join(here, e.link)).startswith(".."):
-            raise SystemExit("symlink escapes root: %s -> %s" % (p, e.link))
-    for e in entries.values():
-        if e.kind == "dir":
-            e.mode = (e.mode & 0o1777) | 0o700
-        elif e.kind == "file":
-            e.mode = (e.mode & 0o777) | 0o600
+    normalize_tree(entries, report)
 
     # 7. The same normalized tree feeds either the legacy archive or both layers.
     if layered:

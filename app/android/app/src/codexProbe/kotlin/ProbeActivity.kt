@@ -1,0 +1,378 @@
+package io.github.xhzren.codexgo.probe
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+class ProbeActivity : Activity() {
+    private lateinit var ui: ProbeView
+    private val handler = Handler(Looper.getMainLooper())
+    private var rpc: Rpc? = null
+    private var stage = "尚未启动"
+    private var terminal = "未测试"
+    private var lastIssue = "无"
+    private var busy = false
+    private var logged = false
+    private var code: String? = null
+    private var loginId: String? = null
+    private var loginDialog: AlertDialog? = null
+    private var approval: AlertDialog? = null
+    private var session: String? = null
+    private var turn: String? = null
+    private var usage = ""
+    private val cwd = "/root/project"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = ProbeView(this)
+        ui.note("首次解压请预留 600 MB。先启动容器，再检查终端。登录使用系统浏览器，发送消息会使用你的 Codex 额度。请只用临时测试文件。")
+        ui.action.setOnClickListener {
+            when {
+                rpc == null -> boot()
+                logged -> AlertDialog.Builder(this).setMessage("退出当前 ChatGPT 账号并清空本页对话？容器中的文件和会话记录会保留。")
+                    .setNegativeButton("取消",null).setPositiveButton("退出") { _,_ ->
+                        lock(true)
+                        call("account/logout") {
+                            newSession()
+                            readAccount()
+                        }
+                    }.show()
+                code != null -> deviceDialog()
+                else -> login()
+            }
+        }
+        ui.info.setOnClickListener { diagnostics() }
+        ui.tools.setOnClickListener { checkShell() }
+        ui.reset.setOnClickListener { newSession() }
+        ui.submit.setOnClickListener {
+            val id = turn
+            if (id != null) {
+                ui.stateButton(ui.submit,"停止中",false)
+                call("turn/interrupt",obj("threadId" to session, "turnId" to id)) {}
+            } else sendText()
+        }
+        lock(false)
+    }
+
+    private fun newSession() {
+        session = null
+        usage = ""
+        ui.clear()
+        ui.state("已准备新会话","下一条消息将新建 Codex 线程")
+        lock(false)
+    }
+
+    private fun lock(value: Boolean) {
+        busy = value
+        val label = when {
+            rpc == null -> if (value) "启动中" else "启动容器"
+            logged -> "退出账号"
+            code != null -> "查看授权码"
+            else -> "登录 ChatGPT"
+        }
+        ui.stateButton(ui.action,label,!busy)
+        ui.stateButton(ui.tools,"检查终端",rpc != null && !busy)
+        ui.stateButton(ui.reset,"新会话",session != null && !busy)
+        ui.stateButton(ui.submit,if(turn != null) "停止" else "发送",logged && (!busy || turn != null))
+        ui.message.isEnabled = logged && !busy
+    }
+
+    private fun clearLogin() {
+        loginDialog?.dismiss()
+        loginDialog = null
+        code = null
+        loginId = null
+    }
+
+    private fun disconnect(reason: String) {
+        rpc?.close()
+        rpc = null
+        clearLogin()
+        approval?.dismiss()
+        approval = null
+        logged = false
+        session = null
+        turn = null
+        usage = ""
+        ui.complete()
+        ui.state("容器已停止",reason)
+        stage = reason
+        lock(false)
+    }
+
+    private fun boot() {
+        lock(true)
+        ui.clear()
+        terminal = "未测试"
+        lastIssue = "无"
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val app = applicationContext
+        thread(name = "ubuntu-boot") {
+            val result = runCatching {
+                Guest(app) { s -> runOnUiThread {
+                    if (!isDestroyed) {
+                        stage = s
+                        ui.state("启动本机容器",s)
+                    }
+                } }.start()
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) {
+                    result.getOrNull()?.destroy()
+                    return@runOnUiThread
+                }
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val process = result.getOrElse {
+                    ui.note("$stage\n${it.message?.take(620) ?: it.javaClass.simpleName}")
+                    lastIssue = category(it.message.orEmpty())
+                    disconnect("$stage · ${it.javaClass.simpleName}")
+                    return@runOnUiThread
+                }
+                ui.note(stage)
+                stage = "app-server 初始化"
+                val client = Rpc(process,{ fn -> runOnUiThread { fn() } },
+                    { ms,fn -> handler.postDelayed({fn()},ms) },::event,::disconnect)
+                rpc = client
+                client.start()
+                call("initialize",obj("clientInfo" to obj("name" to "codex_go_probe",
+                    "title" to "Codex Go","version" to "0.1.0"))) {
+                    client.send(obj("method" to "initialized"))
+                    stage = "Ubuntu / Codex / app-server 通过"
+                    readAccount()
+                }
+            }
+        }
+    }
+
+    private fun call(method: String, params: JSONObject = obj(), done: (JSONObject) -> Unit) {
+        rpc?.call(method,params) { response ->
+            val err = response.optJSONObject("error")
+            if (err != null) {
+                val reason = "$method · ${err.optInt("code")} · ${category(err.optString("message"))}"
+                lastIssue = reason
+                if (method == "command/exec") terminal = reason
+                if (method == "initialize" || method == "account/read") disconnect(reason)
+                else {
+                    ui.state("请求失败",reason)
+                    ui.note(reason)
+                    lock(turn != null)
+                }
+            } else done(response.optJSONObject("result") ?: obj())
+        }
+    }
+
+    private fun category(raw: String): String {
+        val s = raw.lowercase()
+        return when {
+            "ptrace" in s -> "PRoot 跟踪失败"
+            "no such file" in s -> "缺少程序或文件"
+            "sandbox" in s || "bwrap" in s || "namespace" in s -> "Linux 沙箱不可用"
+            "dns" in s || "resolve" in s -> "DNS 解析失败"
+            "cert" in s || "tls" in s -> "证书或 TLS 异常"
+            "401" in s || "unauthorized" in s -> "请重新登录"
+            "403" in s || "forbidden" in s -> "服务拒绝访问"
+            "429" in s || "usage_limit" in s -> "请求受限或额度不足"
+            "connect" in s || "timeout" in s || "network" in s -> "网络连接异常"
+            "permission" in s || "not permitted" in s -> "系统权限限制"
+            else -> "服务未完成请求"
+        }
+    }
+
+    private fun readAccount() {
+        lock(true)
+        call("account/read") {
+            logged = it.optJSONObject("account")?.optString("type") == "chatgpt"
+            if (logged) {
+                clearLogin()
+                ui.state("ChatGPT 已登录",usage.ifEmpty { "本机 Codex 已连接 · $cwd" })
+            } else ui.state("容器运行中",if (code == null) "未登录 · 可先检查终端" else "等待浏览器完成授权")
+            lock(false)
+        }
+    }
+
+    private fun login() {
+        ui.state("正在申请设备码","仅在 OpenAI 官方页面输入授权码")
+        lock(true)
+        call("account/login/start",obj("type" to "chatgptDeviceCode")) {
+            val value = it.optString("userCode")
+            if (value.isBlank() || it.optString("type") != "chatgptDeviceCode") {
+                ui.state("未获取到设备码","请检查网络和账号的设备码登录设置")
+            } else {
+                code = value
+                loginId = it.optString("loginId")
+                ui.state("等待 ChatGPT 登录","请在浏览器完成授权后返回")
+                deviceDialog()
+            }
+            lock(false)
+        }
+    }
+
+    private fun copy(value: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codex Go",value))
+    }
+
+    private fun deviceDialog() {
+        val value = code ?: return
+        val url = "https://auth.openai.com/codex/device"
+        loginDialog = AlertDialog.Builder(this).setTitle(value)
+            .setMessage("仅在 $url 输入此码。请勿转发。若账号要求，请先在 ChatGPT 安全设置中启用设备码授权。")
+            .setPositiveButton("复制并打开") { _,_ ->
+                copy(value)
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
+                    .onFailure { ui.note("请在浏览器打开 $url") }
+            }.setNeutralButton("检查登录") { _,_ -> readAccount() }
+            .setNegativeButton("取消授权") { _,_ ->
+                val id = loginId
+                clearLogin()
+                lock(true)
+                call("account/login/cancel",obj("loginId" to id)) { readAccount() }
+            }.show()
+    }
+
+    private fun checkShell() {
+        lock(true)
+        ui.state("检查终端","使用 Codex 的 workspace-write 沙箱")
+        val command = JSONArray(listOf("/bin/sh","-ec","pwd && uname -m && printf 'CODEX_GO_OK\\n'"))
+        call("command/exec",obj("command" to command,"cwd" to cwd,"timeoutMs" to 15000,
+            "sandboxPolicy" to obj("type" to "workspaceWrite"))) {
+            val out = it.optString("stdout").trim()
+            val exit = it.optInt("exitCode",-1)
+            val ok = exit == 0 && out.endsWith("CODEX_GO_OK") && cwd in out && "aarch64" in out
+            terminal = if (ok) "通过" else "退出 $exit · ${category(it.optString("stderr"))}"
+            ui.state("终端检查",terminal)
+            ui.note(if (ok) out else "$terminal\n${it.optString("stderr").take(420)}")
+            lock(false)
+        }
+    }
+
+    private fun sendText() {
+        val text = ui.message.text.toString().trim()
+        if (!logged || busy || text.isEmpty()) return
+        lock(true)
+        ui.state("正在发送","每轮只提交本次输入")
+        fun startTurn(id: String) {
+            session = id
+            ui.message.text.clear()
+            ui.note(text,true)
+            val input = JSONArray().put(obj("type" to "text","text" to text))
+            call("turn/start",obj("threadId" to id,"input" to input)) {
+                turn = it.optJSONObject("turn")?.optString("id")
+                ui.state("Codex 正在处理","等待回复或操作确认")
+                lock(true)
+            }
+        }
+        session?.let { startTurn(it) } ?: call("thread/start",obj("cwd" to cwd,
+            "sandbox" to "workspace-write","approvalPolicy" to "untrusted")) {
+            val id = it.optJSONObject("thread")?.optString("id")
+            if (id.isNullOrEmpty()) disconnect("没有收到线程 ID") else startTurn(id)
+        }
+    }
+
+    private fun request(m: JSONObject,method: String,p: JSONObject) {
+        val id = m.get("id")
+        val client = rpc ?: return
+        fun reply(result: JSONObject) = client.send(obj("id" to id,"result" to result))
+        when (method) {
+            "item/commandExecution/requestApproval","item/fileChange/requestApproval" -> {
+                val command = p.optString("command","")
+                // This build cannot review patches. Never grant a write exception blindly.
+                if (approval != null || method.contains("fileChange") || command.isBlank() ||
+                    p.optString("threadId") != session || p.optString("turnId") != turn) {
+                    reply(obj("decision" to "decline"))
+                    ui.note("已拒绝无法预览的操作或额外写入权限。")
+                    return
+                }
+                fun decide(value: String) {
+                    approval = null
+                    reply(obj("decision" to value))
+                }
+                approval = AlertDialog.Builder(this).setTitle("允许本次命令？")
+                    .setMessage("可能超出工作区沙箱，请核对命令。\n${p.optString("cwd")}\n\n$command")
+                    .setNegativeButton("拒绝") { _,_ -> decide("decline") }
+                    .setPositiveButton("允许一次") { _,_ -> decide("accept") }
+                    .setOnCancelListener { decide("decline") }.show()
+            }
+            "item/permissions/requestApproval" -> reply(obj("permissions" to obj(),"scope" to "turn"))
+            else -> client.send(obj("id" to id,"error" to obj("code" to -32601,"message" to "Unsupported request")))
+        }
+    }
+
+    private fun event(m: JSONObject) {
+        val method = m.optString("method")
+        val p = m.optJSONObject("params") ?: obj()
+        if (m.has("id")) return request(m,method,p)
+        if (method == "account/login/completed" && loginId != null && p.optString("loginId") == loginId) {
+            clearLogin()
+            if (!p.optBoolean("success")) {
+                lastIssue = "登录未完成 · ${category(p.optString("error"))}"
+                ui.note(lastIssue)
+            }
+            readAccount()
+            return
+        }
+        if (session == null || p.optString("threadId") != session) return
+        when (method) {
+            "item/agentMessage/delta" -> ui.delta(p.optString("delta"))
+            "item/completed" -> {
+                val item = p.optJSONObject("item") ?: return
+                when (item.optString("type")) {
+                    "agentMessage" -> ui.complete(item.optString("text"))
+                    "commandExecution" -> ui.note("命令 · ${item.optString("status")} · ${item.optInt("exitCode",-1)}")
+                }
+            }
+            "thread/tokenUsage/updated" -> {
+                val total = p.optJSONObject("tokenUsage")?.optJSONObject("total") ?: return
+                usage = "累计 token  输入 ${total.optLong("inputTokens")}  其中缓存 ${total.optLong("cachedInputTokens")}  输出 ${total.optLong("outputTokens")}"
+                if (!busy) ui.state("会话就绪",usage)
+            }
+            "turn/completed" -> {
+                val result = p.optJSONObject("turn") ?: return
+                if (turn != null && result.optString("id") != turn) return
+                val status = result.optString("status")
+                ui.complete()
+                turn = null
+                approval?.dismiss()
+                approval = null
+                if (status == "failed") {
+                    lastIssue = "本轮失败 · ${category(result.optJSONObject("error")?.optString("message").orEmpty())}"
+                    ui.note(lastIssue)
+                }
+                ui.state(when(status) { "completed" -> "回复完成"; "interrupted" -> "已停止"; else -> "本轮失败" },
+                    usage.ifEmpty { "未收到用量统计" })
+                lock(false)
+            }
+        }
+    }
+
+    private fun diagnostics() {
+        val report = "Codex Go α1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
+            "Ubuntu 24.04.5 · Codex 0.178.0\n$stage\n终端 $terminal\nChatGPT 登录 $logged\n最近错误 $lastIssue"
+        val dialog = AlertDialog.Builder(this).setTitle("本机诊断").setMessage(report)
+            .setPositiveButton("复制") { _,_ ->
+                copy(report)
+                Toast.makeText(this,"已复制诊断",Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("关闭",null)
+        if (rpc != null && !busy) dialog.setNeutralButton("停止容器") { _,_ -> disconnect("手动停止") }
+        dialog.show()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        rpc?.close()
+        clearLogin()
+        approval?.dismiss()
+        super.onDestroy()
+    }
+}

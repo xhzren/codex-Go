@@ -71,6 +71,15 @@ flowchart TB
 
 > 工具链版本以事实源为准：Flutter/Node/Gradle 见 `.github/workflows/ci.yml`，Dart SDK 见 `app/pubspec.yaml`，Riverpod 全手写 `Notifier`/`AsyncNotifier`（无 codegen），OHOS Node 版本见 `runtime/ohos/node-version.json`，上游 DSH 版本见 `runtime/build-runtime.sh` 与 `runtime/locks/`。
 
+### Android · Codex Go 真机容器测试包
+
+独立入口 `app/android/app/src/codexProbe/` 使用 Kotlin。它复用 Android 的 RuntimeManifest、TarExtractor 和 PRoot 启动模板。测试包不会加载 Flutter、DSH、伙伴、酒馆或手机控制桥，也不改动默认应用的构建入口。
+
+- `runtime/build-runtime.sh` 在 `CODEX_PROBE=1` 时调用 `runtime/lib/codex_image.py`，将校验过的 ARM64 Codex 放入 Ubuntu Base，产物单独写到 `runtime/.work/codex-out`。
+- Guest 在应用私有目录安装镜像，配置系统 CA 与网络 DNS，先检查读写和 CLI 版本，再启动 `codex app-server`。Rpc 使用标准输入输出传递 JSON-RPC。ProbeActivity 负责设备码登录、会话、命令确认和脱敏诊断。工作区为 `/root/project`。
+- Linux x86_64 主机准备 JDK 21、Python 3、curl、unzip、OpenSSL、tar、xz 和 Android SDK 35，设置 `ANDROID_HOME` 后运行 `bash app/android/build-codex-probe.sh`。构建脚本下载固定版本的 Kotlin、D8 和 XZ。测试密钥仅保存在本机，默认路径为 `runtime/.work/probe-apk/keys`，可用 `PROBE_KEYS` 指向已保管的密钥目录。
+- 对自行构建的 APK 运行 `python3 -I runtime/tests/verify_codex_apk.py runtime/.work/probe-apk/Codex*.apk --qemu /usr/bin/qemu-aarch64`，验证镜像和模拟两轮响应。省略 QEMU 参数只校验文件。真机另测 PRoot、Linux 沙箱、浏览器设备码授权和实际对话。模拟结果不能推算订阅额度。
+
 ## 1. 仓库顶层地图
 
 | 路径 | 职责 | 关键入口 |

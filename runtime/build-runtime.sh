@@ -3,6 +3,7 @@
 # run through Termux proot) for each Android ABI, entirely on an x86_64 Linux host without
 # executing any foreign-architecture code.
 #
+#   CODEX_PROBE=1 runtime/build-runtime.sh arm64-v8a  # dedicated Codex/Ubuntu test image
 #   runtime/build-runtime.sh                 # both ABIs (x86_64 first)
 #   runtime/build-runtime.sh x86_64          # one ABI
 #   COMPRESS=gz runtime/build-runtime.sh     # .tar.gz instead of .tar.xz
@@ -35,6 +36,11 @@ HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="$HERE/.cache"
 WORK="$HERE/.work"
 OUT="${RUNTIME_OUT:-$HERE/out}"   # the app build reads runtime/out; RUNTIME_OUT stages a build elsewhere
+if [[ "${CODEX_PROBE:-0}" == 1 ]]; then
+  [[ "$#" == 1 && "$1" == arm64-v8a ]] || { echo "Codex probe requires arm64-v8a" >&2; exit 1; }
+  OUT="$HERE/.work/codex-out"
+  WORK="$HERE/.work/codex-build"
+fi
 RUNTIME_LAYERS="${RUNTIME_LAYERS:-0}"  # opt in until Android/host validation completes
 BASE_LAYER_CACHE="${BASE_LAYER_CACHE:-$CACHE/base-layers}"
 LOCKS="$HERE/locks"
@@ -156,7 +162,11 @@ ubuntu_base() {  # $1 = ubuntu arch; echoes path
     pin="$(awk -v f="$name" '{n=$2; sub(/^\*/,"",n); if (n==f) print $1}' "$dir/SHA256SUMS")"
     [[ -n "$pin" ]] || { rm -f "$dir/SHA256SUMS"; die "$name not listed in SHA256SUMS (stale cache removed, rerun)"; }
   fi
-  fetch "$UBUNTU_MIRROR/$name" "$dir/$name" "$pin"
+  local fallback=""
+  if [[ "${CODEX_PROBE:-0}" == 1 ]]; then
+    fallback="https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$name"
+  fi
+  fetch "$UBUNTU_MIRROR/$name" "$dir/$name" "$pin" "$fallback"
   printf '%s' "$dir/$name"
 }
 
@@ -393,11 +403,13 @@ build_abi() {
 
   local base node proot_deb talloc_deb shmem_deb proot_src
   base="$(ubuntu_base "$ubuntu_arch")"
-  node="$(node_dist "$node_arch")"
-  ubuntu_extra_debs "$ubuntu_arch" "$base" > "$work/extra-debs.txt"   # set -e aborts on any failure inside
-  local -a extra_debs=(); mapfile -t extra_debs < "$work/extra-debs.txt"
-  [[ ${#extra_debs[@]} -gt 0 ]] || die "Ubuntu package resolution produced nothing"
-  local python; python="$(python_dist "$termux_arch")"
+  if [[ "${CODEX_PROBE:-0}" != 1 ]]; then
+    node="$(node_dist "$node_arch")"
+    ubuntu_extra_debs "$ubuntu_arch" "$base" > "$work/extra-debs.txt"   # set -e aborts on any failure inside
+    local -a extra_debs=(); mapfile -t extra_debs < "$work/extra-debs.txt"
+    [[ ${#extra_debs[@]} -gt 0 ]] || die "Ubuntu package resolution produced nothing"
+    local python; python="$(python_dist "$termux_arch")"
+  fi
   proot_deb="$(termux_deb proot "$PROOT_VERSION" "$termux_arch")"
   talloc_deb="$(termux_deb libtalloc "$TALLOC_VERSION" "$termux_arch")"
   shmem_deb="$(termux_deb libandroid-shmem "$SHMEM_VERSION" "$termux_arch")"
@@ -456,6 +468,14 @@ open(sys.argv[2], "wb").write(z.read(name))
 PYEOF
   cp "$debx/data/data/com.termux/files/usr/share/doc/libandroid-shmem/copyright" "$assets/licenses/libandroid-shmem-copyright.txt"
   sed -n '1,/\*\//p' "$tprefix/include/talloc.h" > "$assets/licenses/libtalloc-notice.txt"
+
+  if [[ "${CODEX_PROBE:-0}" == 1 ]]; then
+    local codex="$CACHE/codex/0.178.0.tar.gz"
+    fetch "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-aarch64-unknown-linux-musl.tar.gz" \
+      "$codex" bb12c2b70cfbdddf9a3026799980a02657e91bf295a94a1490b54f760b869dea
+    python3 -I "$HERE/lib/codex_image.py" "$base" "$codex" "$work/jnilibs.json" "$assets" "$UBUNTU_VERSION" "$PROOT_VERSION"
+    return
+  fi
 
   # -- DSH --
   local prefix="$work/dsh-prefix"
