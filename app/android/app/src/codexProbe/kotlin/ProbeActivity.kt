@@ -25,7 +25,7 @@ class ProbeActivity : Activity() {
     private var lastIssue = "无"
     private var busy = false
     private var logged = false
-    private var code: String? = null
+    private var loginUrl: Uri? = null
     private var loginId: String? = null
     private var loginDialog: AlertDialog? = null
     private var approval: AlertDialog? = null
@@ -37,7 +37,7 @@ class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = ProbeView(this)
-        ui.note("请预留 700 MB。在线包首次启动将从 OpenAI 的 GitHub 下载约 119 MiB。先启动容器，再检查终端。登录使用系统浏览器，发送消息会使用你的 Codex 额度。请只用临时测试文件。")
+        ui.note("请预留 700 MB。在线包仅在首次安装时下载 Codex，覆盖更新会复用已安装的版本。先启动容器，再检查终端。登录使用系统浏览器，发送消息会使用你的 Codex 额度。请只用临时测试文件。")
         ui.action.setOnClickListener {
             when {
                 rpc == null -> boot()
@@ -49,7 +49,7 @@ class ProbeActivity : Activity() {
                             readAccount()
                         }
                     }.show()
-                code != null -> deviceDialog()
+                loginId != null -> pendingLogin()
                 else -> login()
             }
         }
@@ -79,7 +79,7 @@ class ProbeActivity : Activity() {
         val label = when {
             rpc == null -> if (value) "启动中" else "启动容器"
             logged -> "退出账号"
-            code != null -> "查看授权码"
+            loginId != null -> "继续登录"
             else -> "登录 ChatGPT"
         }
         ui.stateButton(ui.action,label,!busy)
@@ -92,7 +92,7 @@ class ProbeActivity : Activity() {
     private fun clearLogin() {
         loginDialog?.dismiss()
         loginDialog = null
-        code = null
+        loginUrl = null
         loginId = null
     }
 
@@ -197,48 +197,64 @@ class ProbeActivity : Activity() {
             if (logged) {
                 clearLogin()
                 ui.state("ChatGPT 已登录",usage.ifEmpty { "本机 Codex 已连接 · $cwd" })
-            } else ui.state("容器运行中",if (code == null) "未登录 · 可先检查终端" else "等待浏览器完成授权")
+            } else ui.state("容器运行中",if (loginId == null) "未登录 · 可先检查终端" else "请在浏览器完成登录后返回")
             lock(false)
         }
     }
 
     private fun login() {
-        ui.state("正在申请设备码","仅在 OpenAI 官方页面输入授权码")
+        ui.state("正在打开 ChatGPT 登录页","请在 OpenAI 官方网页完成登录")
         lock(true)
-        call("account/login/start",obj("type" to "chatgptDeviceCode")) {
-            val value = it.optString("userCode")
-            if (value.isBlank() || it.optString("type") != "chatgptDeviceCode") {
-                ui.state("未获取到设备码","请检查网络和账号的设备码登录设置")
+        call("account/login/start",obj("type" to "chatgpt")) { result ->
+            val id = result.optString("loginId")
+            val url = Uri.parse(result.optString("authUrl"))
+            // The CLI owns PKCE, state verification and the loopback listener.
+            // Never forward an arbitrary URL from the guest to an Android intent.
+            if (result.optString("type") != "chatgpt" || id.isBlank() ||
+                url.scheme != "https" || url.encodedAuthority != "auth.openai.com" ||
+                url.encodedPath != "/oauth/authorize" ||
+                url.getQueryParameters("redirect_uri") != listOf("http://127.0.0.1:1455/auth/callback")) {
+                ui.state("登录地址无效","未打开浏览器，请重新登录")
+                if (id.isNotBlank()) call("account/login/cancel",obj("loginId" to id)) {}
             } else {
-                code = value
-                loginId = it.optString("loginId")
-                ui.state("等待 ChatGPT 登录","请在浏览器完成授权后返回")
-                deviceDialog()
+                loginId = id
+                loginUrl = url
+                openBrowser()
             }
             lock(false)
         }
     }
 
-    private fun copy(value: String) {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codex Go",value))
+    private fun openBrowser() {
+        val url = loginUrl ?: return
+        ui.state("等待 ChatGPT 登录","请在此手机的浏览器中登录，完成后返回应用")
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE))
+        }.onFailure {
+            ui.state("无法打开浏览器","请启用系统浏览器后点「继续登录」")
+        }
     }
 
-    private fun deviceDialog() {
-        val value = code ?: return
-        val url = "https://auth.openai.com/codex/device"
-        loginDialog = AlertDialog.Builder(this).setTitle(value)
-            .setMessage("仅在 $url 输入此码。请勿转发。若账号要求，请先在 ChatGPT 安全设置中启用设备码授权。")
-            .setPositiveButton("复制并打开") { _,_ ->
-                copy(value)
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
-                    .onFailure { ui.note("请在浏览器打开 $url") }
-            }.setNeutralButton("检查登录") { _,_ -> readAccount() }
-            .setNegativeButton("取消授权") { _,_ ->
-                val id = loginId
+    private fun pendingLogin() {
+        val id = loginId ?: return
+        loginDialog = AlertDialog.Builder(this).setTitle("继续登录 ChatGPT")
+            .setMessage("请在同一部手机上完成登录。账号和密码只需在 OpenAI 官方网页输入。")
+            .setPositiveButton("打开浏览器") { _,_ -> openBrowser() }
+            .setNeutralButton("检查登录") { _,_ -> readAccount() }
+            .setNegativeButton("取消登录") { _,_ ->
                 clearLogin()
                 lock(true)
                 call("account/login/cancel",obj("loginId" to id)) { readAccount() }
             }.show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (loginId != null && !busy) readAccount()
+    }
+
+    private fun copy(value: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codex Go",value))
     }
 
     private fun checkShell() {
@@ -357,7 +373,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun diagnostics() {
-        val report = "Codex Go α1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
+        val report = "Codex Go α2 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
             "Ubuntu 24.04.5 · Codex 0.178.0\n$stage\n终端 $terminal\nChatGPT 登录 $logged\n最近错误 $lastIssue"
         val dialog = AlertDialog.Builder(this).setTitle("本机诊断").setMessage(report)
             .setPositiveButton("复制") { _,_ ->

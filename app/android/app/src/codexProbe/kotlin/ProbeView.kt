@@ -62,7 +62,7 @@ internal class ProbeView(private val app: Activity) {
         val root = col().apply { setPadding(dip(16),dip(10),dip(16),dip(12)) }
         val header = row()
         header.add(label("Codex Go",24,ink,true),1f)
-        header.add(label("ARM64   /   α1",12,grey,true))
+        header.add(label("ARM64   /   α2",12,grey,true))
         header.add(info,gap=12)
         root.add(header)
         val card = col().apply {
