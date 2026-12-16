@@ -7,6 +7,13 @@ src=app/android/app/src/codexProbe
 shared=app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime
 rt=runtime/.work/codex-out/arm64-v8a
 out=runtime/.work/probe-apk
+keys="${PROBE_KEYS:-$out/keys}"
+suffix=""
+if [[ "${CODEX_ONLINE:-0}" == 1 ]]; then
+    rt=runtime/.work/codex-online/arm64-v8a
+    out="$out/online"
+    suffix="-online"
+fi
 deps=runtime/.cache/probe
 mkdir -p "$deps" "$out"
 if [[ "${1:-}" != --reuse-image ]]; then
@@ -50,14 +57,13 @@ with zipfile.ZipFile(out/'package.zip','a') as z:
         z.write(file,'assets/runtime/licenses/'+file.name)
 PY
 "$b/zipalign" -f 4 "$out/package.zip" "$out/aligned.apk"
-keys="${PROBE_KEYS:-$out/keys}"
 mkdir -p "$keys"
 if [[ ! -f "$keys/sign.p12" ]]; then
     openssl rand -hex 32 > "$keys/pass"
     keytool -genkeypair -keystore "$keys/sign.p12" -storepass:file "$keys/pass" -alias codexgo \
         -keyalg RSA -keysize 3072 -dname 'CN=Codex Go Test' -validity 3650
 fi
-apk="$out/Codex-Go-0.1.0-alpha.1-arm64.apk"
+apk="$out/Codex-Go-0.1.0-alpha.1-arm64$suffix.apk"
 "$b/apksigner" sign --ks "$keys/sign.p12" --ks-pass file:"$keys/pass" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "$apk" "$out/aligned.apk"
 "$b/apksigner" verify --verbose --print-certs "$apk"
 (cd "$out"; sha256sum "$(basename "$apk")" > SHA256SUMS.txt)

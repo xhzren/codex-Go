@@ -37,7 +37,7 @@ class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = ProbeView(this)
-        ui.note("首次解压请预留 600 MB。先启动容器，再检查终端。登录使用系统浏览器，发送消息会使用你的 Codex 额度。请只用临时测试文件。")
+        ui.note("请预留 700 MB。在线包首次启动将从 OpenAI 的 GitHub 下载约 119 MiB。先启动容器，再检查终端。登录使用系统浏览器，发送消息会使用你的 Codex 额度。请只用临时测试文件。")
         ui.action.setOnClickListener {
             when {
                 rpc == null -> boot()

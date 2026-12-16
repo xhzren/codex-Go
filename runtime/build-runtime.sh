@@ -39,6 +39,7 @@ OUT="${RUNTIME_OUT:-$HERE/out}"   # the app build reads runtime/out; RUNTIME_OUT
 if [[ "${CODEX_PROBE:-0}" == 1 ]]; then
   [[ "$#" == 1 && "$1" == arm64-v8a ]] || { echo "Codex probe requires arm64-v8a" >&2; exit 1; }
   OUT="$HERE/.work/codex-out"
+  if [[ "${CODEX_ONLINE:-0}" == 1 ]]; then OUT="$HERE/.work/codex-online"; fi
   WORK="$HERE/.work/codex-build"
 fi
 RUNTIME_LAYERS="${RUNTIME_LAYERS:-0}"  # opt in until Android/host validation completes

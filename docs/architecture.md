@@ -78,6 +78,7 @@ flowchart TB
 - `runtime/build-runtime.sh` 在 `CODEX_PROBE=1` 时调用 `runtime/lib/codex_image.py`，将校验过的 ARM64 Codex 放入 Ubuntu Base，产物单独写到 `runtime/.work/codex-out`。
 - Guest 在应用私有目录安装镜像，配置系统 CA 与网络 DNS，先检查读写和 CLI 版本，再启动 `codex app-server`。Rpc 使用标准输入输出传递 JSON-RPC。ProbeActivity 负责设备码登录、会话、命令确认和脱敏诊断。工作区为 `/root/project`。
 - Linux x86_64 主机准备 JDK 21、Python 3、curl、unzip、OpenSSL、tar、xz 和 Android SDK 35，设置 `ANDROID_HOME` 后运行 `bash app/android/build-codex-probe.sh`。构建脚本下载固定版本的 Kotlin、D8 和 XZ。测试密钥仅保存在本机，默认路径为 `runtime/.work/probe-apk/keys`，可用 `PROBE_KEYS` 指向已保管的密钥目录。
+- 在构建时设置 `CODEX_ONLINE=1` 可生成在线安装包，目录为 `runtime/.work/probe-apk/online`。首次启动从 OpenAI 官方 GitHub Releases 下载固定版本的 ARM64 压缩包，校验长度和 SHA-256 后解压，再校验可执行文件。任一步失败都会阻止启动。用下方测试命令验证在线包时换成在线包路径，脚本会使用构建缓存的官方压缩包。
 - 对自行构建的 APK 运行 `python3 -I runtime/tests/verify_codex_apk.py runtime/.work/probe-apk/Codex*.apk --qemu /usr/bin/qemu-aarch64`，验证镜像和模拟两轮响应。省略 QEMU 参数只校验文件。真机另测 PRoot、Linux 沙箱、浏览器设备码授权和实际对话。模拟结果不能推算订阅额度。
 
 ## 1. 仓库顶层地图

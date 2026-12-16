@@ -1,6 +1,7 @@
 """Build the arm64 test image with the same Ubuntu, archive and PRoot plumbing as the main app."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tarfile
@@ -48,6 +49,9 @@ def build(base, codex, libs, dest, ubuntu, proot):
     native = json.loads(Path(libs).read_text())
     if any(e["machine"] != "aarch64" for e in native.values()):
         raise ValueError("wrong PRoot architecture")
+    online = os.getenv("CODEX_ONLINE") == "1"
+    if online:
+        del entries["usr/local/bin/codex"]
     archive = Path(dest) / "rootfs-arm64-v8a.tar.gz"
     info = rt.write_archive(entries, str(archive), SimpleNamespace(compress="gz", gzip_level=6, epoch=1767225600))
     manifest = dict(schema=1, abi="arm64-v8a", rootfs=archive.name, rootfsBytes=info["archiveBytes"],
@@ -55,6 +59,11 @@ def build(base, codex, libs, dest, ubuntu, proot):
                     runtimeVersion="codex-0.178.0-" + info["archiveSha256"][:12], entries=len(entries),
                     codexVersion="0.178.0", codexSha256=sha, ubuntuVersion=ubuntu, prootVersion=proot,
                     launch=launch(), jniLibs=native)
+    if online:
+        manifest["codexDownload"] = dict(
+            url="https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-aarch64-unknown-linux-musl.tar.gz",
+            sha256="bb12c2b70cfbdddf9a3026799980a02657e91bf295a94a1490b54f760b869dea",
+            bytes=125100268, uncompressedBytes=len(payload))
     (Path(dest) / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(manifest["runtimeVersion"], info["archiveBytes"], "bytes")
 

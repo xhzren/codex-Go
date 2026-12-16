@@ -14,7 +14,7 @@ import threading
 import zipfile
 
 
-def check_package(path):
+def check_package(path, codex_archive):
     with zipfile.ZipFile(path) as apk:
         assert apk.testzip() is None
         info = json.loads(apk.read("assets/runtime/manifest.json"))
@@ -33,8 +33,23 @@ def check_package(path):
                 # Ubuntu uses merged /usr.
                 archive.getmember("usr/" + name if name.startswith("bin/") else name)
             assert not any(x.endswith(("/bin/node", "/bin/dsh")) for x in archive.getnames())
-            assert archive.getmember("usr/local/bin/codex").mode & 0o100
-            binary = archive.extractfile("usr/local/bin/codex").read()
+            if "codexDownload" in info:
+                assert "usr/local/bin/codex" not in archive.getnames()
+                assert archive.getmember("usr/local/bin").isdir()
+                download = info["codexDownload"]
+                assert download["url"].startswith("https://github.com/openai/codex/releases/download/")
+                data = Path(codex_archive).read_bytes()
+                assert len(data) == download["bytes"]
+                assert hashlib.sha256(data).hexdigest() == download["sha256"]
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as payload:
+                    name = "codex-aarch64-unknown-linux-musl"
+                    assert payload.getnames() == [name]
+                    assert payload.getmember(name).mode & 0o100
+                    binary = payload.extractfile(name).read()
+                    assert len(binary) == download["uncompressedBytes"]
+            else:
+                assert archive.getmember("usr/local/bin/codex").mode & 0o100
+                binary = archive.extractfile("usr/local/bin/codex").read()
             assert hashlib.sha256(binary).hexdigest() == info["codexSha256"]
     print("PASS: APK, PRoot, Ubuntu, Codex", info["runtimeVersion"])
     return binary
@@ -122,8 +137,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("apk")
     parser.add_argument("--qemu")
+    parser.add_argument("--codex-archive", default="runtime/.cache/codex/0.178.0.tar.gz")
     args = parser.parse_args()
-    data = check_package(args.apk)
+    data = check_package(args.apk, args.codex_archive)
     if args.qemu:
         def timeout(*_):
             raise TimeoutError("Codex fixture timed out")

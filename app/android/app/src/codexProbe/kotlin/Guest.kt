@@ -39,7 +39,9 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
             paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
         }
         val image = manifest.archives.single()
-        check(app.filesDir.usableSpace > image.uncompressedBytes + 128L * 1024 * 1024) { "请至少腾出 600 MB 空间" }
+        val download = manifest.raw.optJSONObject("codexDownload")
+        val extra = if (download == null) 0L else download.getLong("bytes") + download.getLong("uncompressedBytes")
+        check(app.filesDir.usableSpace > image.uncompressedBytes + extra + 96L * 1024 * 1024) { "请至少腾出 700 MB 空间" }
         check(stage.mkdir()) { "无法创建安装目录" }
         val digest = MessageDigest.getInstance("SHA-256")
         var last = -1
@@ -54,6 +56,19 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
         }
         val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         check(hash == image.sha256) { "镜像校验失败" }
+        if (download != null) {
+            val archive = File(stage,"codex.tar.gz")
+            val dir = File(stage,"codex-unpack")
+            check(dir.mkdir())
+            CodexDownload.fetch(download.getString("url"),archive,download.getLong("bytes"),
+                download.getString("sha256"),status)
+            status("校验并安装 Codex")
+            archive.inputStream().use { TarExtractor(dir, cleanTarget = true) {}.extract(it,archive.name) }
+            val exe = File(dir,"codex-aarch64-unknown-linux-musl")
+            check(CodexDownload.sha256(exe) == manifest.raw.getString("codexSha256")) { "程序校验失败" }
+            Os.rename(exe.path,File(stage,"usr/local/bin/codex").path)
+            check(archive.delete() && dir.delete())
+        }
         check(File(stage, "usr/local/bin/codex").canExecute()) { "容器内 Codex 文件不可执行" }
         File(stage, ".installed").writeText(manifest.runtimeVersion)
         Os.rename(stage.path, root.path)
