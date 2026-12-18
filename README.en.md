@@ -4,13 +4,13 @@
 
 Codex Go is a community Android client. It uses the Ubuntu and PRoot container from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) to run the [OpenAI Codex CLI](https://github.com/openai/codex) on a phone. The goal is to let people sign in with ChatGPT, work on projects, run commands and eventually authorize specific Android actions. A second mode for connecting to Codex on a computer is planned.
 
-**[0.4.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.4.0-alpha.1) adds model and reasoning controls, account limits and desktop comparison.** The maintainer verified the previous workspace build on a phone. Device and live account checks for this version are pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
+**[0.4.0-alpha.2](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.4.0-alpha.2) adds three approval modes for the active conversation.** Device and live account checks are pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
 
 ## Install and try it
 
-[Download the ARM64 online installer (51.4 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/Codex-Go-0.4.0-alpha.1-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/SHA256SUMS.txt)
+[Download the ARM64 online installer (51.4 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/87d0a457c85477b7b02449588a919c2b88c5e975/Codex-Go-0.4.0-alpha.2-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/87d0a457c85477b7b02449588a919c2b88c5e975/SHA256SUMS.txt)
 
-1. **Install over a previous 0.1, 0.2 or 0.3 online build and keep its data.** Codex Go starts the existing container automatically. On a fresh install, reserve 800 MB. Tap 启动容器 to download about 119 MiB from OpenAI on GitHub and verify the archive and executable.
+1. **Install over a previous 0.1, 0.2, 0.3 or 0.4.0-alpha.1 online build and keep its data.** Codex Go starts the existing container automatically. On a fresh install, reserve 800 MB. Tap 启动容器 to download about 119 MiB from OpenAI on GitHub and verify the archive and executable.
 2. Open Codex Go. Tap the top right menu, then 检查终端 (check terminal). In the default project look for `/root/project`, `aarch64` and `CODEX_GO_OK`.
 3. Tap 登录 ChatGPT and sign in on the official OpenAI page in the same phone's browser. Return to the app. No device code is required. Account security checks still apply.
 4. Ask Codex to run `pwd && ls -la` with `android_terminal`. Review the command, approve it once and check the exit code and output. If it fails, share the 诊断 (diagnostics) summary, phone model, Android version and failing step. Keep credentials and sign-in URLs private.
@@ -32,7 +32,15 @@ Codex Go is a community Android client. It uses the Ubuntu and PRoot container f
 | Usage | Manual refresh of account windows, thread totals and the last 20 turns since opening a conversation. Copy a summary of token counts, timings and terminal outcomes without account IDs or messages. |
 | Updates | Online builds with the same signing key and runtime reuse the installation. The APK excludes the DSH service, pets, tavern features and phone control bridge. |
 
-**Command permissions** · Each compatible terminal call needs explicit approval. Projects share one container. Commands start in the selected project and can access app files outside that directory and the network. Output is sent to the model. Approve only commands you understand.
+## Approval modes
+
+When signed in and idle, tap the shield below the composer. Changes apply to the next message.
+
+- **请求批准 (Ask)** prompts before every Android terminal invocation by default.
+- **帮我批准 (Auto-review)** uses Codex review for supported operations and may consume additional quota. The Android terminal separately allows only specific read-only forms such as `pwd` and `ls -la` without prompting. Writes, network commands and unknown commands still prompt.
+- **完全访问权限 (Full access)** requires confirmation in a native dialog. Commands can then run without prompts, use the network and modify or delete files accessible to the app, including other projects. Android permissions stay unchanged.
+
+Starting or switching conversations, switching projects, signing out or restarting restores Ask. Projects share one container. Terminal output goes to the model. Enable full access only for trusted work.
 
 Model requests still reach an online service. Subscription usage depends on the model, context, caching, tools and service policies. Token counts do not directly measure quota. Equivalent desktop usage has yet to be established.
 

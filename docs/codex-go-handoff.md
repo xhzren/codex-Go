@@ -18,7 +18,7 @@
 
 ## 1. 找到正确的基线
 
-`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.4.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.4.0-alpha.1) 建工作分支。
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.4.0-alpha.2 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.4.0-alpha.2) 建工作分支。
 
 ```bash
 git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
@@ -42,14 +42,14 @@ git switch -c work/next-task
 
 ### 已发布在线版基线
 
-| 项目 | 0.4.0-alpha.1 构建值 |
+| 项目 | 0.4.0-alpha.2 构建值 |
 | --- | --- |
 | 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
-| 版本 | `0.4.0-alpha.1`，`versionCode=401`，最低 API 28，目标 API 28 |
+| 版本 | `0.4.0-alpha.2`，`versionCode=402`，最低 API 28，目标 API 28 |
 | 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
 | 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
 | 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
-| 已发布 APK SHA-256 | `1f50dc9bb281ee4e35f4cde9f1e4d6a1f953f8d7eeb076114a6a5f4c6ad60844` |
+| 已发布 APK SHA-256 | `1e6095de61a63056065c0b77600c890cfe9f3854bafeeb0bd532f877239b7143` |
 
 证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
 
@@ -150,6 +150,20 @@ test "$actual" = "$expected"
 - **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
 - **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`chat/chat.html`、`chat/chat.js` 的版本文案与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
 
+### 0.4.0-alpha.2 审批模式
+
+`ApprovalMode.kt` 同时设置 `approvalPolicy`、`approvalsReviewer` 和沙箱。`thread/start` 和 `thread/resume` 使用 `sandbox`，每轮 `turn/start` 显式传 `sandboxPolicy`，从完全访问切回后重新限制工作区并关闭沙箱网络。恢复会话始终用默认模式。选择只保存在 Activity 内存中。
+
+| 选择 | Codex 策略、审核方和沙箱 | 安卓兼容终端 |
+| --- | --- | --- |
+| 请求批准 | `untrusted` / `user` / `workspace-write` | 每次确认 |
+| 帮我批准 | `on-request` / `auto_review` / `workspace-write` | 仅放行严格匹配的 `pwd`、`whoami`、`uname`、`ls` 形式，可用 `&&` 连接至多四段。其他可审阅命令先询问 |
+| 完全访问权限 | `never` / `user` / `danger-full-access` | 原生二次确认后免逐次审批，仍检查会话、轮次、命令长度和控制字符 |
+
+`android_terminal` 由宿主分发，无法依赖官方沙箱自动审核。官方额外审批请求由原生层处理。无法完整预览的补丁或扩大写入根目录的请求会被拒绝。权限请求授权最多到本轮结束。自动审核可能使用额外额度。
+
+**真机验收**　在临时项目中用 `android_terminal` 运行 `pwd && ls -la`，默认先拒绝，再单独发起一次并同意。切到「帮我批准」后同一命令应直接执行，`touch approval-test.txt` 应先询问，拒绝后核对文件不存在。选择「完全访问权限」先取消，核对原模式不变，再确认开启并在临时项目运行上述写入命令。切回「请求批准」后下一轮应恢复询问。分别验证新会话、恢复历史、切换项目、退出账号和重启后回到默认。真实账号的自动审核效果需单独验证。
+
 ### 0.4.0-alpha.1 模型、用量及电脑对照
 
 `Insights.kt` 从 `model/list` 提取可见的模型和推理选项，核对组合后在下一次 `turn/start` 传入 `model` 和 `effort`。未手动选择时省略这两个字段。切换会话后按 CLI 的返回值显示。会话中途发生 `model/rerouted` 时，在对应轮次标注实际转向。模型列表依据设备 CLI 和账号环境，内置列表不能保证服务端一定授予访问。
@@ -174,6 +188,8 @@ src=app/android/app/src/codexProbe/kotlin
 jar=runtime/.work/android-json-test.jar
 curl -fsSL https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar -o "$jar"
 echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $jar" | sha256sum -c -
+runtime/.cache/probe/kotlinc/bin/kotlinc -cp "$jar" "$src"/{ApprovalMode,TerminalJob,Rpc}.kt runtime/tests/ApprovalModeTest.kt -d runtime/.work/approval-test.jar
+java -cp "runtime/.work/approval-test.jar:runtime/.cache/probe/kotlinc/lib/kotlin-stdlib.jar:$jar" io.github.xhzren.codexgo.probe.ApprovalModeTestKt
 runtime/.cache/probe/kotlinc/bin/kotlinc -cp "$jar" "$src"/{Conversations,Insights,Rpc}.kt runtime/tests/InsightsTest.kt -d runtime/.work/insights-test.jar
 java -cp "runtime/.work/insights-test.jar:runtime/.cache/probe/kotlinc/lib/kotlin-stdlib.jar:$jar" io.github.xhzren.codexgo.probe.InsightsTestKt
 python3 -I runtime/tests/verify_chat_ui.py "$apk"
@@ -221,7 +237,7 @@ java -cp runtime/.work/workspace-test.jar:runtime/.cache/probe/kotlinc/lib/kotli
 
 构建脚本单独校验并打包官方 ARM64 Code Mode host，`Guest.installCodeHost()` 在首次安装或复用原镜像后检查并原子安装到 `/usr/local/bin/codex-code-mode-host`。升级 CLI 时要同步构建脚本的压缩包版本与摘要、Guest 中的二进制长度与摘要及验证脚本。保留用户的 `/root/project` 和 `/root/.codex`。
 
-`assets/terminal.json` 通过实验性 app-server API 注册动态工具并关闭当前线程的内置 shell。线程仍使用 workspace-write。兼容终端通过独立 PRoot 进程执行，屏蔽常规登录目录路径，未提供文件系统或网络隔离。勿取消逐次确认。检查终端只运行固定自检，不消耗模型额度。只有实际发起 Agent 调用才能验收完整链路。
+`assets/terminal.json` 通过实验性 app-server API 注册动态工具并关闭当前线程的内置 shell。线程默认使用 workspace-write。兼容终端通过独立 PRoot 进程执行，屏蔽常规登录目录路径，未提供文件系统或网络隔离。审批范围见上方三档策略。检查终端只运行固定自检，不消耗模型额度。只有实际发起 Agent 调用才能验收完整链路。
 
 ```bash
 runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/TerminalJob.kt runtime/tests/TerminalJobTest.kt -d runtime/.work/jobs-test.jar
