@@ -1,0 +1,43 @@
+# Codex Go 开发记录
+
+[项目首页与优先级](README.md) · [接手、打包、签名和发布](docs/codex-go-handoff.md) · [当前源码](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)
+
+每次开发完成后，在顶部按日期追加一项，和对应改动一起提交。未发版写「未发布」。发布后补上实际版本、标签、下载链接和校验值。真机反馈单独标明来源，未验证项保持可见。不要写入账号、密钥、密码、登录链接、会话内容或原始日志。
+
+## 2026-12-18 · 真机验收与开发交接（文档更新，无新 APK）
+
+- **验收**　维护者反馈 alpha.2 在其真机上全部正常。该反馈覆盖本轮在线版覆盖更新、复用已安装的 Codex 和浏览器登录。未记录具体机型与系统版本，尚未验证其他机型或与桌面端的额度等价性。
+- **交接**　更新中英文首页、开发优先级和仓库协作要求，增加构建、签名迁移、升级验证、GitHub 发布及故障排查说明。默认分支和开发分支共享这些文档。
+- **验证**　在独立目录使用已校验的依赖缓存和临时开发签名，重新构建 alpha.2 在线版。安装包签名、对齐、文件校验及 ARM64 QEMU 双轮模拟对话通过。运行时清单与已发布版逐字节一致。临时包未发布。用临时密钥演练加密备份与恢复，两个文件均通过逐字节比对。
+- **下一步**　建议先实现历史会话列表、恢复和工作区切换，验收重启续聊与不同会话上下文隔离。
+
+## 2026-12-16 · [0.1.0-alpha.2](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.1.0-alpha.2) · 浏览器登录
+
+- **源码**　[be06ce1](https://github.com/xhzren/codex-Go/commit/be06ce1e012871d8be8d72d78943a9428a8744af) · `versionCode 102` · [下载在线版](https://raw.githubusercontent.com/xhzren/codex-Go/b0a7f59be15900eeb1c7cde444181ec6ccaf9aa9/Codex-Go-0.1.0-alpha.2-arm64-online.apk)
+- **变更**　用系统浏览器登录 OpenAI，Codex 接收本机回调。支持返回应用刷新登录状态、继续登录、取消与重试。移除设备授权码入口。
+- **兼容性**　沿用 alpha.1 在线版的包名、签名和运行时标记。保留应用数据即可复用已安装的容器，无需重新下载 Codex。
+- **验证**　旧包与新包的证书、运行时清单、镜像及原生库比对通过。ARM64 模拟环境验证登录地址、拒绝回调、重试、取消以及两轮模拟对话。真机结果见上方验收记录。
+- **APK SHA-256**　`3b4857102335201be06d7f9f837e8bc089cf983907bcc97caa7748a34ef0248c`
+
+## 2026-12-16 · [0.1.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.1.0-alpha.1) · 手机本地模式
+
+- **源码**　[47ea68b](https://github.com/xhzren/codex-Go/commit/47ea68bd9b0b25aaebcb3959377e1e89ecbdb2ea) 引入本机容器与客户端，[4c659e2](https://github.com/xhzren/codex-Go/commit/4c659e21036bd119c1a534f08d48871dcfe2bc1a) 增加在线安装 · `versionCode 101` · [下载在线版](https://raw.githubusercontent.com/xhzren/codex-Go/af0e41a58026e2a0ac845a8127a1d7e7f99c1c0d/Codex-Go-0.1.0-alpha.1-arm64-online.apk)
+- **变更**　基于 DSH Go 的 Android 运行时，在 PRoot 内运行 Ubuntu 与官方 Codex。增加首装下载和校验、终端检查、设备码登录、多轮对话、命令确认、用量显示和诊断。
+- **验证**　54 项运行时测试通过。ARM64 模拟环境验证两轮对话、流式回复和用量事件。维护者确认在线版已运行并下载了 Codex。
+- **APK SHA-256**　`5078b6af2596eb310c19e161921a678d9dd028632265115e1e805ed47e415618`
+
+---
+
+### 后续条目模板
+
+复制到记录顶部，按实际情况填写。每次任务保留一条有意义的记录，后续验收可以补在原条目下。
+
+```markdown
+## YYYY-MM-DD · 版本或未发布 · 任务名称
+
+- 变更与原因
+- 兼容性影响（数据、签名、容器、权限）
+- 验证结果（自动化、真机、未验证项）
+- 发布信息（如有，填源码标签、versionCode、下载链接、SHA-256）
+- 遗留问题与下一步
+```

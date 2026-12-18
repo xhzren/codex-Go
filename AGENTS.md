@@ -1,5 +1,14 @@
 # AGENTS.md
 
+## Codex Go 开发与交接
+
+1. 先读 [项目首页](README.md)、[最近的开发记录](CHANGELOG.md) 和 [构建签名指南](docs/codex-go-handoff.md)。当前 Android 源码位于 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。开发从该分支最新提交建立隔离分支，默认分支只同步已授权的项目文档，分发分支仅存放安装包和校验文件。
+2. **每次完成开发都更新 [CHANGELOG.md](CHANGELOG.md)**，包括修复、重构、构建或文档改动。记录日期、变更原因、兼容性、测试结果、未验证项和下一步。与改动同批提交，即使不发版也要记录。发布时补上版本、标签、下载和校验值，收到真机反馈后补记验证范围。开发分支保留最新记录，获准同步首页时一并更新默认分支。
+3. 目标、状态或优先级变化时同步两份 README。构建、签名或分发流程变化时同步交接指南。提交前检查文档差异并运行 `python3 tooling/check_docs_hygiene.py`。不得把私钥、口令或令牌写入任何记录。
+4. 本项目的 Android 入口和构建命令以交接指南为准。上游 DSH 的发布脚本不用于 Codex Go。未获明确授权不推送或发布。
+
+## 上游 DSH Go 约定
+
 dsh-Go：Flutter UI + Dart 客户端 + 补丁 DSH 引擎；Android(PRoot/Kotlin) · iOS(NodeMobile/Swift) · 鸿蒙(Node/ArkTS)。
 **入口**：架构 [`docs/architecture.md`](docs/architecture.md) · 检查 [`CONTRIBUTING.md`](CONTRIBUTING.md) · 平台 [`app/ios/README.md`](app/ios/README.md) / [`app/ohos/README.md`](app/ohos/README.md)。
 
@@ -28,7 +37,7 @@ dsh-Go：Flutter UI + Dart 客户端 + 补丁 DSH 引擎；Android(PRoot/Kotlin)
 - **协议与危险操作**：改客户端/桥/插件查对端兼容；删会话/权限/凭据以 Host 为准，失败给稳定错误码不吞错。
 - **三端与真机**：Android 操控/PRoot/直启/更新须真机，缺引擎写「未运行」；iOS 通道核 `tooling/ios/CHANNEL_COVERAGE.md`；鸿蒙同 UI 优先，专属判 `operatingSystemProvider == 'ohos'`（非 `androidSystemFeaturesProvider`），不改 Android 字节，严写 ArkTS，HMS/后台/语音/卡片须真机。
 - **凭据隐私**：禁录/显/入库密钥/token/cookie/`DSH_OHOS_SIGN`；诊断包外发人工复核。
-- **Git 安全**：快进 `origin/main` 建隔离分支，不动他人改动；只暂存明确路径（禁 `git add .`/`-A`）；未要求不 commit/push/tag/发版或 force push `main`；合后清工作树/分支并快进主树。
+- **Git 安全**：上游工作快进 `origin/main` 建隔离分支，Codex Go 开发按本文首节选择基线，不动他人改动；只暂存明确路径（禁 `git add .`/`-A`）；未要求不 commit/push/tag/发版或 force push `main`；合后清工作树/分支并快进主树。
 
 ## 工程品味与防腐烂
 
