@@ -4,13 +4,13 @@
 
 Codex Go is a community Android client. It uses the Ubuntu and PRoot container from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) to run the [OpenAI Codex CLI](https://github.com/openai/codex) on a phone. The goal is to let people sign in with ChatGPT, work on projects, run commands and eventually authorize specific Android actions. A second mode for connecting to Codex on a computer is planned.
 
-**[0.3.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.3.0-alpha.1) adds multiple workspaces, file editing and Android import/export.** The maintainer verified 0.2.0-alpha.1 on a phone. Device checks for this update are pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
+**[0.4.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.4.0-alpha.1) adds model and reasoning controls, account limits and desktop comparison.** The maintainer verified the previous workspace build on a phone. Device and live account checks for this version are pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
 
 ## Install and try it
 
-[Download the ARM64 online installer (51.4 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/29ff5a7dc1b7f0482022c3ee9730f63d193e7999/Codex-Go-0.3.0-alpha.1-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/29ff5a7dc1b7f0482022c3ee9730f63d193e7999/SHA256SUMS.txt)
+[Download the ARM64 online installer (51.4 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/Codex-Go-0.4.0-alpha.1-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/SHA256SUMS.txt)
 
-1. **Install over a 0.1.0 or 0.2.0-alpha.1 online build and keep its data.** Codex Go starts the existing container automatically. On a fresh install, reserve 800 MB. Tap 启动容器 to download about 119 MiB from OpenAI on GitHub and verify the archive and executable.
+1. **Install over a previous 0.1, 0.2 or 0.3 online build and keep its data.** Codex Go starts the existing container automatically. On a fresh install, reserve 800 MB. Tap 启动容器 to download about 119 MiB from OpenAI on GitHub and verify the archive and executable.
 2. Open Codex Go. Tap the top right menu, then 检查终端 (check terminal). In the default project look for `/root/project`, `aarch64` and `CODEX_GO_OK`.
 3. Tap 登录 ChatGPT and sign in on the official OpenAI page in the same phone's browser. Return to the app. No device code is required. Account security checks still apply.
 4. Ask Codex to run `pwd && ls -la` with `android_terminal`. Review the command, approve it once and check the exit code and output. If it fails, share the 诊断 (diagnostics) summary, phone model, Android version and failing step. Keep credentials and sign-in URLs private.
@@ -18,6 +18,8 @@ Codex Go is a community Android client. It uses the Ubuntu and PRoot container f
 6. Tap the project name in the drawer to create, rename or switch projects after finishing the active task. The default project keeps `/root/project`. Each project remembers its own last conversation.
 7. Tap 文件 or the project name below the composer to browse files. Create files and folders, edit UTF-8 text up to 256 KiB or delete files and empty folders. The Android picker imports one file up to 128 MiB per operation without overwriting existing files.
 8. Export writes a ZIP of the entire project, including hidden files and `.git` that may contain secrets. Links and special entries are skipped. Limits are 1 GiB before compression and 50,000 entries. Settings shows storage usage and provides start, stop and restart controls.
+9. Tap 用量 or the token count below the composer. Refresh to read account limits and reset times. Use 调整 to choose a model and reasoning level listed by Codex. Changes apply on the next send in this thread.
+10. Under 电脑对照 use the same account, model, effort and project contents on both devices. Start separate fresh chats. Take a phone baseline, send each of the three tasks manually and record the endpoint. Repeat on desktop and enter the desktop percentages remaining before and after for the same window. Switching conversations, signing out or restarting clears the sample.
 
 ## Current capabilities
 
@@ -27,6 +29,7 @@ Codex Go is a community Android client. It uses the Ubuntu and PRoot container f
 | Account and conversations | Browser sign-in, sign-out, new threads, switching, pagination, search, rename, delete and resume. History is scoped to local threads in the selected project visible to the current account. |
 | Chat | A packaged WebView renders streaming text, Markdown, highlighted code, copy buttons and collapsible commands. Stop a turn or switch between drafts held in memory. |
 | Tools and diagnostics | Shell checks, command approvals, execution status, input, cached and output token counts, and a copyable diagnostic summary. |
+| Usage | Manual refresh of account windows, thread totals and the last 20 turns since opening a conversation. Copy a summary of token counts, timings and terminal outcomes without account IDs or messages. |
 | Updates | Online builds with the same signing key and runtime reuse the installation. The APK excludes the DSH service, pets, tavern features and phone control bridge. |
 
 **Command permissions** · Each compatible terminal call needs explicit approval. Projects share one container. Commands start in the selected project and can access app files outside that directory and the network. Output is sent to the model. Approve only commands you understand.
@@ -35,12 +38,12 @@ Model requests still reach an online service. Subscription usage depends on the 
 
 ## Proposed development order
 
-Verify project switching, edits, the Android picker and exported ZIPs on a phone before comparing agent behavior across devices.
+Controlled ARM64 and x86_64 CLI tests used a local fixture with synthetic token values. Actual subscription usage still needs a same-account test.
 
 | Priority | Goal | Acceptance criteria |
 | --- | --- | --- |
-| 1 | Device verification | Check separate histories and working directories with identically named files, ZIP contents, storage totals and upgrades. |
-| 2 | Agent and usage comparisons | Compare identical tasks on the same account, model, reasoning effort and project. Record requests, caching, tool outcomes and available quota changes. |
+| 1 | Device verification | Verify model and reasoning selection, quota refresh, continued chat after lookup failure and account data clearing. |
+| 2 | Live comparison | Compare visible account limits and tool results across identical tasks. Distinguish usage updates from requests and account for resets, rounding and concurrent devices. |
 | 3 | Android permissions and device actions | Scope file access and phone actions. Support explicit approval, rejection, interruption and revocation. |
 | 4 | Upgrades and compatibility | Test interrupted downloads, process termination, additional devices and runtime migration while preserving user files. |
 | 5 | Desktop connection | Pair and disconnect securely. Identify the execution device clearly and keep local mode available. |
