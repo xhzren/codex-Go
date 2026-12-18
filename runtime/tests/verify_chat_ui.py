@@ -81,6 +81,60 @@ const x = "</code><script>bad()</script>"
     emit("clear", forget=True)
     assert not page.input_value("#input")
     assert not page.locator(".thread").count()
+    projects = [dict(id="default", label="默认项目", cwd="/root/project"),
+                dict(id="p01ab23456789", label="示例项目", cwd="/root/projects/p01ab23456789")]
+
+    def project(i):
+        emit("projects", **projects[i], rows=projects, installed=True)
+
+    project(0)
+    page.fill("#input", "项目 A 草稿")
+    page.click("#menu")
+    page.click("#switcher")
+    page.click("#tools button")
+    assert last()["op"] == "createProject"
+    page.click(".entry:nth-child(2) .icon")
+    assert last()["op"] == "renameProject"
+    page.click(".entry:nth-child(2) .entryMain")
+    assert last()["op"] == "select" and last()["id"] == projects[1]["id"]
+    emit("clear", project=projects[1]["id"])
+    project(1)
+    assert page.input_value("#input") == ""
+    assert page.locator("#projectLabel").inner_text() == "示例项目"
+    page.click("#location")
+    assert last()["op"] == "list" and last()["project"] == projects[1]["id"]
+    emit("files", path="", count=1, offset=0, rows=[dict(name="src", kind="dir", size=0)])
+    page.click(".entryMain")
+    assert last()["path"] == "src"
+    files = dict(path="src", count=1, offset=0, rows=[dict(name="main.py", kind="file", size=8)])
+    emit("files", **files)
+    page.click(".entry:last-child .entryMain")
+    assert last()["op"] == "read"
+    emit("files", path="src", file="main.py", text="print(1)", revision="v1")
+    page.fill("#editor", "print(2)")
+    page.click("#deskBack")
+    assert page.locator("#discard").is_visible()
+    page.click("#keep")
+    page.click("#save")
+    assert last()["op"] == "save" and last()["text"] == "print(2)" and last()["revision"] == "v1"
+    emit("fileBusy", value=True)
+    assert page.locator("#editor").evaluate("e=>e.readOnly")
+    emit("fileBusy", value=False)
+    emit("files", **files)
+    for i, op in enumerate(["file", "dir", "import", "export"]):
+        page.locator("#tools button").nth(i).click()
+        assert last()["op"] == op and last()["path"] == "src"
+    page.click(".deleteEntry")
+    assert last()["op"] == "remove" and last()["name"] == "main.py"
+    page.click("#deskClose")
+    emit("clear", project="default")
+    project(0)
+    assert page.input_value("#input") == "项目 A 草稿"
+    page.click("#more")
+    assert last()["op"] == "storage"
+    emit("storage", project=1024, ubuntu=1048576, free=2097152)
+    assert "1.0 KiB" in page.locator("#capacity").inner_text()
+    print("PASS: project switching, drafts, file browser, editor, transfer actions and storage")
     assert not errors, errors
     print("PASS: offline chat, layouts, streaming, copy, stop, markup safety, search, paging and drafts")
 

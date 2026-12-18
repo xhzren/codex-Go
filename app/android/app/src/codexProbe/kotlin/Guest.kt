@@ -130,13 +130,13 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
         config("etc/ssl/certs/ca-certificates.crt", bundle)
     }
 
-    fun shell(command: String): Process {
-        val project = File(root.canonicalFile,"root/project")
+    internal fun shell(command: String, files: ProjectFiles): Process {
+        val project = files.root
         check(project.isDirectory && project.path == project.canonicalPath)
-        return spawn(listOf("/usr/bin/timeout","-k","2","60","/bin/sh","-c",command), terminal = true)
+        return spawn(listOf("/usr/bin/timeout","-k","2","60","/bin/sh","-c",command), terminalCwd = files.cwd)
     }
 
-    private fun spawn(command: List<String>, terminal: Boolean = false): Process {
+    private fun spawn(command: List<String>, terminalCwd: String? = null): Process {
         fun expand(value: String) = value.replace("{ROOTFS}", root.canonicalPath)
             .replace("{TMP}", temp.absolutePath).replace("{NATIVE_LIB_DIR}", native.absolutePath)
         val args = manifest.launchArgv.map(::expand).toMutableList()
@@ -144,7 +144,11 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
             val i = args.indexOf("/apex")
             if (i > 0 && args[i-1] == "-b") args.subList(i-1,i+1).clear()
         }
-        if (terminal) {
+        val terminal = terminalCwd != null
+        if (terminalCwd != null) {
+            val index = args.indexOf("--cwd=/root/project")
+            check(index >= 0)
+            args[index] = "--cwd=$terminalCwd"
             // Avoid exposing the normal login directory through the guest path.
             // PRoot is path translation, not a security boundary. Require approval in the UI.
             val mask = File(app.cacheDir,"terminal-codex")

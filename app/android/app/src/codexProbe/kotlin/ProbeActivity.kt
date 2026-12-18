@@ -38,15 +38,46 @@ class ProbeActivity : Activity() {
     private var session: String? = null
     private var turn: String? = null
     private var usage = ""
-    private val cwd = "/root/project"
+    private val workspace by lazy { Workspace(this,ui,::projectChanged) }
+    private val cwd get() = workspace.current.cwd
+    private fun config() = JSONObject(toolConfig.replace("/root/project",cwd)).put("cwd",cwd)
 
-    private val conversations by lazy { Conversations(ui,cwd) }
+    private lateinit var conversations: Conversations
     private val prefs by lazy { getSharedPreferences("history",MODE_PRIVATE) }
     private var ready = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = ProbeView(this,::action)
+        conversations = Conversations(ui,cwd)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode in 301..302) workspace.result(requestCode,if (resultCode == RESULT_OK) data?.data else null)
+    }
+
+    private fun projectChanged() {
+        session?.let { rpc?.call("thread/unsubscribe",obj("threadId" to it)) {} }
+        session = null
+        usage = ""
+        conversations.reset()
+        conversations = Conversations(ui,cwd)
+        terminal = "未测试"
+        ui.emit("clear",obj("project" to workspace.current.id))
+        ui.state("已切换项目",cwd)
+        restore()
+    }
+
+    private fun restore() {
+        val last = prefs.getString(workspace.lastKey,null)
+        val client = rpc
+        if (logged && last != null && client != null) {
+            lock(true)
+            conversations.find(client,last) { found ->
+                if (found) resume(last) else lock(false)
+            }
+        } else lock(false)
     }
 
     @Deprecated("WebView panels handle the back button first")
@@ -58,6 +89,7 @@ class ProbeActivity : Activity() {
         when (p.str("action")) {
             "ready" -> if (!ready) {
                 ready = true
+                workspace.publish()
                 if (File(filesDir,"ubuntu/.installed").isFile) boot() else lock(false)
             }
             "copy" -> {
@@ -88,7 +120,8 @@ class ProbeActivity : Activity() {
                 lock(true)
                 call("turn/interrupt",obj("threadId" to session,"turnId" to active)) {}
             }
-            else -> if (!busy) when (p.str("action")) {
+            "workspace" -> if ((!busy && !workspace.working) || p.str("op") == "storage") workspace.handle(p)
+            else -> if (!busy && !workspace.working) when (p.str("action")) {
                 "account" -> account()
                 "check" -> if (client != null) checkShell()
                 "shutdown" -> disconnect("已手动停止，可重新启动")
@@ -114,6 +147,7 @@ class ProbeActivity : Activity() {
                     lock(true)
                     call("account/logout") {
                         select(null)
+                        prefs.edit().clear().apply()
                         logged = false
                         conversations.reset()
                         ui.emit("clear",obj("forget" to true))
@@ -161,7 +195,7 @@ class ProbeActivity : Activity() {
     private fun select(id: String?, unsubscribe: Boolean = true) {
         val previous = session
         session = id
-        prefs.edit().putString("last",id).apply()
+        prefs.edit().putString(workspace.lastKey,id).apply()
         usage = ""
         if (unsubscribe && previous != null && previous != id)
             rpc?.call("thread/unsubscribe",obj("threadId" to previous)) {}
@@ -178,7 +212,7 @@ class ProbeActivity : Activity() {
         val client = rpc ?: return
         lock(true)
         ui.state("正在恢复会话","仅加载本机历史")
-        val args = JSONObject(toolConfig).apply {
+        val args = config().apply {
             remove("dynamicTools") // Only thread/start accepts these. Codex persists the original tool definitions.
             put("threadId",id)
             put("excludeTurns",true)
@@ -274,13 +308,14 @@ class ProbeActivity : Activity() {
                     return@runOnUiThread
                 }
                 guest = container
+                workspace.publish()
                 stage = "app-server 初始化"
                 val client = Rpc(process,{ fn -> runOnUiThread { fn() } },
                     { ms,fn -> handler.postDelayed({fn()},ms) },::event,::disconnect)
                 rpc = client
                 client.start()
                 call("initialize",obj("capabilities" to obj("experimentalApi" to true),"clientInfo" to obj("name" to "codex_go_probe",
-                    "title" to "Codex Go","version" to "0.2.0-alpha.1"))) {
+                    "title" to "Codex Go","version" to "0.3.0-alpha.1"))) {
                     client.send(obj("method" to "initialized"))
                     stage = "Ubuntu / Codex / app-server 通过"
                     readAccount()
@@ -332,14 +367,7 @@ class ProbeActivity : Activity() {
             if (logged) {
                 clearLogin()
                 ui.state("ChatGPT 已登录",usage.ifEmpty { "本机 Codex 已连接 · $cwd" })
-                val last = prefs.getString("last",null)
-                val client = rpc
-                if (!wasLogged && last != null && client != null) {
-                    conversations.find(client,last) { found ->
-                        if (found) resume(last) else lock(false)
-                    }
-                    return@call
-                }
+                if (!wasLogged) return@call restore()
             } else ui.state("容器运行中",if (loginId == null) "请在系统浏览器登录，发送消息会使用 Codex 额度" else "请在浏览器完成登录后返回")
             lock(false)
         }
@@ -408,7 +436,8 @@ class ProbeActivity : Activity() {
 
     private fun execute(command: String, done: (TerminalJob.Result) -> Unit) {
         val container = guest ?: return
-        val current = TerminalJob(container::shell)
+        val files = workspace.current
+        val current = TerminalJob { container.shell(it,files) }
         job = current
         thread(name = "ubuntu-terminal") {
             val result = current.run(command)
@@ -478,6 +507,10 @@ class ProbeActivity : Activity() {
     private fun sendText(raw: String) {
         val text = raw.trim()
         if (!logged || busy || text.isEmpty()) return
+        if (runCatching { workspace.current.root }.isFailure) {
+            ui.note("项目目录不可用，请切换项目")
+            return
+        }
         lock(true)
         ui.state("正在发送","每轮只提交本次输入")
         fun startTurn(id: String) {
@@ -493,7 +526,7 @@ class ProbeActivity : Activity() {
                 lock(true)
             }
         }
-        session?.let { startTurn(it) } ?: call("thread/start",JSONObject(toolConfig).put("cwd",cwd)) {
+        session?.let { startTurn(it) } ?: call("thread/start",config()) {
             val id = it.optJSONObject("thread")?.str("id")
             if (id.isNullOrEmpty()) disconnect("没有收到线程 ID") else startTurn(id)
         }
@@ -584,7 +617,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun diagnostics() {
-        val report = "Codex Go 0.2.0-alpha.1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
+        val report = "Codex Go 0.3.0-alpha.1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
             "Ubuntu 24.04.5 · Codex 0.178.0\n$stage\n终端 $terminal\nChatGPT 登录 $logged\n最近错误 $lastIssue"
         val dialog = AlertDialog.Builder(this).setTitle("本机诊断").setMessage(report)
             .setPositiveButton("复制") { _,_ ->

@@ -76,8 +76,9 @@ flowchart TB
 独立入口 `app/android/app/src/codexProbe/` 使用 Kotlin。它复用 Android 的 RuntimeManifest、TarExtractor 和 PRoot 启动模板。测试包不会加载 Flutter、DSH、伙伴、酒馆或手机控制桥，也不改动默认应用的构建入口。
 
 - `runtime/build-runtime.sh` 在 `CODEX_PROBE=1` 时调用 `runtime/lib/codex_image.py`，将校验过的 ARM64 Codex 放入 Ubuntu Base，产物单独写到 `runtime/.work/codex-out`。
-- Guest 在应用私有目录安装镜像，配置系统 CA 与网络 DNS，先检查读写和 CLI 版本，再启动 `codex app-server`。Rpc 使用标准输入输出传递 JSON-RPC。ProbeActivity 通过系统浏览器打开 OpenAI 官方登录页，由 Codex 处理本机回调。覆盖安装相同运行时的新版应用会复用已安装的容器和 Codex。工作区为 `/root/project`。
-- `codexProbe/chat/` 由 `app/android/bundle-chat.py` 组装成离线 WebView 页面。ProbeView 只传递界面事件和结构化操作，登录和命令审批留在原生层。Conversations 经 Rpc 读取当前账号与目录的本机会话，应用只额外存上次选择的 ID。`runtime/tests/verify_chat_ui.py` 通过模拟桥测试 APK 内页面，`verify_codex_apk.py` 通过 ARM64 本机模拟服务验证进程重启、恢复和请求计数。
+- Guest 在应用私有目录安装镜像，配置系统 CA 与网络 DNS，先检查读写和 CLI 版本，再启动 `codex app-server`。Rpc 使用标准输入输出传递 JSON-RPC。ProbeActivity 通过系统浏览器打开 OpenAI 官方登录页，由 Codex 处理本机回调。覆盖安装相同运行时的新版应用会复用已安装的容器和 Codex。默认工作区为 `/root/project`。
+- `Workspace.kt` 保存项目选择和显示名，经 Android 系统文件选择器导入文件或导出项目。`ProjectFiles.kt` 校验路径、读写版本并生成 ZIP，测试见 `runtime/tests/ProjectFilesTest.kt`。`chat/workspace.js` 负责项目面板与编辑器。会话和终端按稳定目录切换，所有项目共用 Ubuntu。
+- `codexProbe/chat/` 由 `app/android/bundle-chat.py` 组装成离线 WebView 页面。ProbeView 只传递界面事件和结构化操作，登录和命令审批留在原生层。Conversations 经 Rpc 读取当前账号与目录的本机会话，应用按项目保存上次选择的会话 ID。`runtime/tests/verify_chat_ui.py` 通过模拟桥测试 APK 内页面，`verify_codex_apk.py` 通过 ARM64 本机模拟服务验证进程重启、恢复和请求计数。
 - `codexProbe/assets/terminal.json` 注册动态工具 `android_terminal`。ProbeActivity 核对线程和轮次，每次请求用户批准后通过 TerminalJob 与 Guest.shell 启动独立的 PRoot 命令进程。兼容终端与 Codex 内置 Bubblewrap 沙箱的权限范围不同，详见[交接指南](codex-go-handoff.md)。Code Mode host 由 APK 单独携带，沿用既有 Ubuntu 清单。
 - Linux x86_64 主机准备 JDK 21、Python 3、curl、unzip、OpenSSL、tar、xz 和 Android SDK 35，设置 `ANDROID_HOME` 后运行 `bash app/android/build-codex-probe.sh`。构建脚本下载固定版本的 Kotlin、D8 和 XZ。测试密钥仅保存在本机，默认路径为 `runtime/.work/probe-apk/keys`，可用 `PROBE_KEYS` 指向已保管的密钥目录。
 - 在构建时设置 `CODEX_ONLINE=1` 可生成在线安装包，目录为 `runtime/.work/probe-apk/online`。首次启动从 OpenAI 官方 GitHub Releases 下载固定版本的 ARM64 压缩包，校验长度和 SHA-256 后解压，再校验可执行文件。任一步失败都会阻止启动。用下方测试命令验证在线包时换成在线包路径，脚本会使用构建缓存的官方压缩包。

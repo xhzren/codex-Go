@@ -151,7 +151,7 @@ stream_max_retries = 0
         return obj["result"]
 
     def initialize():
-        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.2.0-alpha.1"))
+        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.3.0-alpha.1"))
         print('{"method":"initialized"}', file=proc.stdin, flush=True)
 
     try:
@@ -195,6 +195,30 @@ stream_max_retries = 0
         assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
         assert len(server.calls) == 3
         assert "android_terminal" in str(json.loads(server.calls[-1])["tools"])
+        # The Android app keeps a stable path per project and scopes local history by cwd.
+        second = directory / "projects" / "p01ab23456789"
+        second.mkdir(parents=True)
+        config_b = json.loads(json.dumps(settings).replace("/root/project", str(second)))
+        args_b = {**args, "cwd": str(second)}
+        t2 = call(50, "thread/start", cwd=str(second), **config_b)["thread"]
+        assert t2["cwd"] == str(second) and t2["id"] != th
+        bid = t2["id"]
+        call(51, "turn/start", threadId=bid, input=[dict(type="text", text="Second workspace only")])
+        assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
+        assert "Hello test" not in str(json.loads(server.calls[-1])["input"])
+        call(52, "thread/name/set", threadId=bid, name="独立项目")
+        assert [r["id"] for r in call(53, "thread/list", **args)["data"]] == [th]
+        assert [r["id"] for r in call(54, "thread/list", **args_b)["data"]] == [bid]
+        assert not call(55, "thread/list", includedThreadIds=[th], **args_b)["data"]
+        call(56, "thread/unsubscribe", threadId=bid)
+        call(57, "thread/unsubscribe", threadId=th)
+        config_b.pop("dynamicTools")
+        resumed = call(58, "thread/resume", threadId=bid, excludeTurns=True, cwd=str(second), **config_b)
+        assert resumed["thread"]["cwd"] == str(second)
+        assert "Second workspace only" in str(call(59, "thread/turns/list", threadId=bid, itemsView="full"))
+        assert len(server.calls) == 4
+        call(60, "thread/delete", threadId=bid)
+        print("PASS: separate project directories, scoped thread IDs, distinct context, resume without requests")
         call(40, "thread/delete", threadId=th)
         assert not call(41, "thread/list", **args)["data"]
         print("PASS: rename, restart, list, search, resume, pagination, request counts, terminal retained, delete")

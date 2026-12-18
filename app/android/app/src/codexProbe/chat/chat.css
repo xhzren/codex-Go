@@ -121,3 +121,56 @@ h2{font-size:21px;font-weight:650}
 @media(max-height:470px){.art,#ideas{display:none}header{height:52px}footer{padding:5px 10px}#home{padding-bottom:10px}#composer{padding-top:9px}}
 @media(min-width:720px){#feed{padding-left:34px;padding-right:34px}footer{padding:15px 30px 22px}#home{padding-bottom:60px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+#projectLabel,#currentProject,#connection,#deskTitle,.entry b,.entry small{
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0
+}
+#location{min-width:0;max-width:49%;font:13px system-ui}
+#location svg,#counter,.dot{flex:none}
+#connection{max-width:44vw}
+#intro{max-width:100%;overflow-wrap:anywhere;text-align:center}
+.projectLine{display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--violet)}
+#switcher,#browse{background:var(--pale);height:42px;font-size:14px}
+#browse{padding:0 16px}
+#switcher{justify-content:flex-start;flex:1;min-width:0;padding:0 11px}
+#switcher span:last-child{margin-left:auto}
+#switcher span{display:flex}
+#switcher svg{width:17px}
+#switcher b{font-weight:600}
+.capacity,#deskFoot{font:13px/1.65 system-ui;color:#656579;white-space:pre-line}
+.capacity{padding:2px 12px 10px}
+#desk{display:flex;flex-direction:column;position:fixed;inset:0;margin:auto;max-width:820px;z-index:6;background:var(--bg);padding:0 16px}
+.deskBar{height:62px;flex:none;margin:0 -8px;gap:9px}
+#deskTitle{flex:1;font-size:19px}
+#tabs{display:flex;flex:none;border-radius:14px;padding:4px;background:#ededf4}
+#tabs button{flex:1;color:var(--muted);min-height:36px;font-size:14px}
+#tabs .active{color:var(--violet);font-weight:600;background:white;box-shadow:0 2px 5px #1111290b}
+#pathbar{font:13px/1.6 monospace;padding:15px 3px 12px;color:#717285;overflow:auto;white-space:nowrap;flex:none;user-select:text}
+#tools{display:flex;gap:5px;padding-bottom:14px;flex:none}
+#tools button{color:var(--violet);background:var(--pale);font-size:13px;flex:1;gap:4px;white-space:nowrap}
+#tools button.primary{background:var(--violet);color:white;font-size:15px}
+#tools svg{width:16px;height:16px}
+#entries,#editor{flex:1;overflow:auto;border:1px solid var(--edge);border-radius:17px;min-height:0;background:white}
+.entry{display:flex;align-items:center;gap:2px;margin:0 9px;border-bottom:1px solid #eeeef2}
+.entry:last-child{border:0}
+.entryMain{flex:1;min-width:0;justify-content:flex-start;text-align:left;padding:13px 3px;gap:10px}
+.entryMain svg{width:37px;height:37px;padding:9px;border-radius:12px;color:#6555d7;background:#f3f1ff}
+.entryMain span,.entry b,.entry small{min-width:0;display:block}
+.entry b{font-weight:550;font-size:15px}
+.entry small{color:var(--muted);font-size:12px}
+.entry .icon{color:#75768b}
+.entry .icon svg{width:18px}
+.entry.chosen b{color:var(--violet)}
+.entry.chosen .entryMain svg{background:#e0f7ef;color:#138368}
+#editor{user-select:text;resize:none;color:#26273b;font:14px/1.65 monospace;padding:12px;tab-size:4}
+#deskFoot{padding:10px 3px 14px;flex:none;white-space:normal}
+#save{font-size:14px;min-height:36px;padding:6px 16px}
+#discard{display:flex;align-items:center;gap:12px;font-size:13px;padding-top:8px}
+#discard span{flex:1}
+#discard button{color:var(--violet)}
+#discard .danger{color:#b63e41}
+#desk.working>*{pointer-events:none}
+#desk.working:after{content:'正在处理…';position:absolute;bottom:10px;left:0;right:0;text-align:center;background:var(--bg);color:var(--violet)}
+#toast{max-width:90%;white-space:normal;overflow-wrap:anywhere}
+@media(max-height:470px){.deskBar{height:46px}#deskFoot{padding:3px 0;font-size:11px}#pathbar{padding:5px 2px}#tools{padding-bottom:6px}}
+@media(max-width:360px){#tools button{font-size:12px;gap:2px}#desk{padding:0 10px}}

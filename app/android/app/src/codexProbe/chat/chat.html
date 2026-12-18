@@ -61,7 +61,7 @@
 <div id="composer" hidden>
 <textarea id="input" rows="1" placeholder="给 Codex 发消息" maxlength="64000" aria-label="消息"></textarea>
 <div class="line">
-<button id="location"><span data-icon="folder"></span> /root/project</button>
+<button id="location"><span data-icon="folder"></span><span id="projectLabel">默认项目</span></button>
 <button id="counter" aria-label="查看本次用量"></button>
 <button id="send" class="icon" aria-label="发送" data-icon="up"></button>
 </div>
@@ -71,15 +71,31 @@
 <div id="shade" hidden></div>
 <aside id="drawer" hidden>
 <div class="bar"><h2>会话</h2><button class="icon" data-icon="close" id="closeDrawer" aria-label="关闭"></button></div>
+<div class="projectLine">
+<button id="switcher"><span data-icon="folder"></span><b id="currentProject">默认项目</b><span data-icon="down"></span></button>
+<button id="browse">文件</button>
+</div>
 <button class="primary" id="fresh"><span data-icon="plus"></span>新会话</button>
 <div id="filter"><span data-icon="search"></span><input type="search" id="query" placeholder="搜索标题和消息" maxlength="100"></div>
 <div id="threads"></div>
-<button class="option" id="settings"><span data-icon="gear"></span>设置<span class="version">v0.2.0 α1</span></button>
+<button class="option" id="settings"><span data-icon="gear"></span>设置<span class="version">v0.3.0 α1</span></button>
 </aside>
 <section id="sheet" hidden>
 <div class="handle"></div>
 <div class="bar"><h2 id="caption">设置</h2><button class="icon" data-icon="close" id="dismiss" aria-label="关闭"></button></div>
 <div id="options"></div>
+</section>
+<section id="desk" hidden>
+<div class="bar deskBar"><button class="icon" id="deskBack" data-icon="back" aria-label="返回"></button>
+<h2 id="deskTitle">工作区</h2><button id="save" class="primary" hidden>保存</button>
+<button id="deskClose" class="icon" data-icon="close" aria-label="关闭工作区"></button></div>
+<div id="tabs"><button id="projectTab">项目</button><button id="fileTab">文件</button></div>
+<div id="pathbar"></div>
+<div id="tools"></div>
+<div id="entries"></div>
+<textarea id="editor" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="文本编辑器" hidden></textarea>
+<div id="discard" hidden><span>放弃未保存的修改？</span><button id="keep">继续编辑</button><button class="danger" id="drop">放弃</button></div>
+<div id="deskFoot"></div>
 </section>
 <div id="toast" role="status" hidden></div>
 <script>@@SCRIPT@@</script>

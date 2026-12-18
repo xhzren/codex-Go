@@ -18,7 +18,7 @@
 
 ## 1. 找到正确的基线
 
-`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.2.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.2.0-alpha.1) 建工作分支。
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.3.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.3.0-alpha.1) 建工作分支。
 
 ```bash
 git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
@@ -42,14 +42,14 @@ git switch -c work/next-task
 
 ### 已发布在线版基线
 
-| 项目 | 0.2.0-alpha.1 构建值 |
+| 项目 | 0.3.0-alpha.1 构建值 |
 | --- | --- |
 | 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
-| 版本 | `0.2.0-alpha.1`，`versionCode=201`，最低 API 28，目标 API 28 |
+| 版本 | `0.3.0-alpha.1`，`versionCode=301`，最低 API 28，目标 API 28 |
 | 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
 | 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
 | 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
-| 已发布 APK SHA-256 | `53e25bf3d82ecee66c93bc2dbe1db508bb56158a24d70bc36f380abcdca39ded` |
+| 已发布 APK SHA-256 | `c85748f2f4f0cb81fadf4b762620afd9951cb379194aa50e111618a298b3a2bd` |
 
 证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
 
@@ -150,6 +150,21 @@ test "$actual" = "$expected"
 - **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
 - **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`chat/chat.html`、`chat/chat.js` 的版本文案与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
 
+### 0.3.0-alpha.1 多项目测试
+
+`Workspace.kt` 管理项目显示名、选择、文件操作和安卓文件选择器。`ProjectFiles.kt` 验证目录与文件、检查保存冲突及流式导出 ZIP。`chat/workspace.js` 提供项目和文件界面。系统选择器只授予本次文档访问权，不请求广泛存储权限。项目目录与文件归本机应用所有，退出 ChatGPT 不会删除它们。
+
+默认项目保留 `/root/project` 和旧的 `history/last`。新增项目使用 `/root/projects/p<12 位十六进制 ID>`，偏好设置保存显示名和所选 ID。改名不移动文件。每个项目使用各自的最近会话键，恢复前核对账号与目录。`ProbeActivity` 将所选目录传给线程和工具描述，`Guest.shell` 只替换兼容终端的 `--cwd`。项目共享容器和登录状态，不构成安全隔离。
+
+编辑仅限 256 KiB 内的 UTF-8 文本，版本冲突请重新打开文件。单文件导入上限 128 MiB。ZIP 上限为未压缩 1 GiB、5 万项、80 层目录。导出包含隐藏文件，跳过链接、特殊项和不支持的名称，不保留 Unix 权限。导出失败时目标可能有不完整文件。设置统计按普通文件长度估算，项目已计入容器总量。
+
+在仓库根目录完成一次构建后运行下列主机测试。继续执行下文 Chromium、终端和 QEMU 回归。
+
+```bash
+runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/ProjectFiles.kt runtime/tests/ProjectFilesTest.kt -d runtime/.work/workspace-test.jar
+java -cp runtime/.work/workspace-test.jar:runtime/.cache/probe/kotlinc/lib/kotlin-stdlib.jar io.github.xhzren.codexgo.probe.ProjectFilesTestKt
+```
+
 ### 0.2.0-alpha.1 聊天与会话测试
 
 `app/android/bundle-chat.py` 将 `codexProbe/chat/` 和固定哈希的 markdown-it 14.1.1、PrismJS 1.30.0 打包为单页资源，并附带许可。构建机首次需要访问 registry.npmjs.org。手机端使用系统 WebView，禁止该页面联网、访问文件、跳转或执行消息中的脚本。登录和命令审批保留在原生层。修改脚本后须重新打包以更新 CSP 哈希。
@@ -173,7 +188,7 @@ runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/T
 
 `Guest.install()` 读取应用私有目录中 `ubuntu/.installed` 的运行时标记。标记匹配会立即复用已有容器，标记不同则停止安装，避免覆盖已有文件。它和 Android 签名校验相互独立。
 
-下面的检查适用于从 0.1.0 系列或 0.2.0-alpha.1 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
+下面的检查适用于从 0.1.0 系列、0.2.0-alpha.1 或 0.3.0-alpha.1 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
 
 ```bash
 python3 - "$apk" <<'PY'
@@ -205,7 +220,8 @@ python3 -I runtime/tests/test_runtime_layers.py
 3. 从手机系统浏览器完成 OpenAI 登录，切回应用确认账号状态。验证取消后可以重试，避免打印登录地址和凭据。
 4. 验证纯文本、第二轮上下文、`pwd && ls -la` 的真实退出码与输出、单次批准与拒绝、停止和新会话。真实模型调用可能消耗额度。
 5. 在侧栏搜索、重命名、切换会话，重启后继续上次对话，核对上下文、代码复制、终端审批、取消删除与删除临时会话。确认切换账号后不自动打开上一账号的会话。
-6. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
+6. 在两个项目分别创建同名 `test.txt`，内容各异。分别批准 `pwd && cat test.txt`，核对实际目录和内容。改名、切换、重启，核对各自上次会话。用系统选择器导入、取消、重复导入并导出 ZIP，在手机上解压核对内容。对照设置检查容器状态与容量。
+7. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
 
 ## 5. 更新记录与发布到 GitHub
 
