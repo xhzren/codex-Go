@@ -1,0 +1,92 @@
+"""Exercise the actual offline APK page with a mock Android bridge. Requires Playwright and Chromium."""
+import shutil
+import sys
+import zipfile
+
+from playwright.sync_api import sync_playwright
+
+
+def verify(page, html):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda request: errors.append("Unexpected network request " + request.url))
+    page.evaluate("window.actions=[]; window.Native={post:s=>actions.push(JSON.parse(s))}")
+    page.set_content(html)
+
+    def emit(event, **params):
+        page.evaluate("([e,p])=>receive(e,p)", [event, params])
+
+    def last():
+        return page.evaluate("actions[actions.length-1]")
+
+    assert last() == {"action": "ready"}
+    emit("state", busy=False, logged=False, online=False, action="启动容器")
+    page.click("#login")
+    assert last()["action"] == "account"
+    online = dict(logged=True, online=True, action="退出账号")
+    emit("state", busy=False, **online)
+    for width, height in [(320, 568), (360, 380), (650, 360), (800, 1024), (390, 824)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        assert page.evaluate("document.documentElement.scrollWidth===window.innerWidth")
+        assert page.locator("#input").is_visible()
+    page.click("#ideas button:nth-child(2)")
+    page.click("#send")
+    assert "pwd" in last()["text"] and last()["action"] == "send"
+    emit("title", id="1", title="检查目录")
+    emit("user", text=last()["text"])
+    emit("state", busy=True, running=True, status="正在回复", **online)
+    emit("delta", text="已读取")
+    emit("delta", text=" **工作区**")
+    emit("complete")
+    assert page.locator("article strong").inner_text() == "工作区"
+    emit("command", running=True, command="pwd", status="执行中", output="")
+    emit("command", command="pwd", status="退出 0", output="/root/project")
+    page.click("summary")
+    assert page.locator("details[open]").count() == 1
+    page.click("details .snippet:last-child .copy")
+    assert last() == dict(action="copy", text="/root/project")
+    page.click("#send")
+    assert last()["action"] == "stop"
+    emit("state", busy=False, **online)
+    emit("complete", text='''<img src=x onerror="alert(1)">
+[link](javascript:alert(1)) ![image](https://example.org)
+```js
+const x = "</code><script>bad()</script>"
+```''')
+    assert page.locator("article img,article script,article a").count() == 0
+    assert page.locator("article code .token").count() > 0
+    page.fill("#input", "保留草稿")
+    page.click("#menu")
+    assert last()["action"] == "list"
+    initial = last()["request"]
+    page.fill("#query", "目录")
+    for _ in range(30):
+        if last().get("query") == "目录":
+            break
+        page.wait_for_timeout(50)
+    assert last().get("query") == "目录"
+    emit("threads", request=initial, rows=[dict(id="1", title="过期", time=1)])
+    assert not page.locator(".thread").count()
+    emit("threads", request=last()["request"], rows=[dict(id="2", title="目录", time=2)])
+    page.click(".thread button:first-child")
+    assert last() == dict(action="open", id="2")
+    emit("clear", id="2", title="目录")
+    emit("history", rows=[dict(role="assistant", text="最新")], next="page2")
+    page.click("#earlier")
+    assert last() == dict(action="older", id="2", cursor="page2")
+    emit("history", rows=[dict(role="user", text="最早")], older=True, next="")
+    assert page.locator("#messages > :first-child").inner_text() == "最早"
+    emit("clear", id="1", title="检查目录")
+    assert page.input_value("#input") == "保留草稿"
+    emit("clear", forget=True)
+    assert not page.input_value("#input")
+    assert not page.locator(".thread").count()
+    assert not errors, errors
+    print("PASS: offline chat, layouts, streaming, copy, stop, markup safety, search, paging and drafts")
+
+
+if __name__ == "__main__":
+    with zipfile.ZipFile(sys.argv[1]) as apk, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        verify(browser.new_page(is_mobile=True, has_touch=True), apk.read("assets/chat.html").decode())
+        browser.close()

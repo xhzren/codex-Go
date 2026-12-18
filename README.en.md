@@ -4,23 +4,25 @@
 
 Codex Go is a community Android client. It uses the Ubuntu and PRoot container from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) to run the [OpenAI Codex CLI](https://github.com/openai/codex) on a phone. The goal is to let people sign in with ChatGPT, work on projects, run commands and eventually authorize specific Android actions. A second mode for connecting to Codex on a computer is planned.
 
-**The Ubuntu terminal in [0.1.0-alpha.3](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.1.0-alpha.3) is awaiting device verification.** This build targets ARM64 devices running Android 9 or later. Wider device testing is pending.
+**[0.2.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.2.0-alpha.1) adds a new chat interface and local conversation history.** The maintainer confirmed that the previous terminal build worked on a phone. Device testing for this update is pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
 
 ## Install and try it
 
-[Download the ARM64 online installer (51.3 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/d4a014b8dfcd237fa2a23237b8b52935b9c720ce/Codex-Go-0.1.0-alpha.3-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/d4a014b8dfcd237fa2a23237b8b52935b9c720ce/SHA256SUMS.txt)
+[Download the ARM64 online installer (51.3 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/bbe979bd45e9741d563c2c2bc2637e43379a7829/Codex-Go-0.2.0-alpha.1-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/bbe979bd45e9741d563c2c2bc2637e43379a7829/SHA256SUMS.txt)
 
-1. **Install over the alpha.1 or alpha.2 online build and keep its data** to reuse the installed Codex. For a fresh install, reserve about 800 MB. First launch downloads about 119 MiB from OpenAI on GitHub and verifies both archive and executable.
-2. Open Codex Go 测试. Tap 启动容器 (start container), then 检查终端 (check terminal). Look for `/root/project`, `aarch64` and `CODEX_GO_OK`.
+1. **Install over the 0.1.0 online build and keep its data.** Codex Go starts the existing container automatically. On a fresh install, reserve 800 MB. Tap 启动容器 to download about 119 MiB from OpenAI on GitHub and verify the archive and executable.
+2. Open Codex Go. Tap the top right menu, then 检查终端 (check terminal). Look for `/root/project`, `aarch64` and `CODEX_GO_OK`.
 3. Tap 登录 ChatGPT and sign in on the official OpenAI page in the same phone's browser. Return to the app. No device code is required. Account security checks still apply.
 4. Ask Codex to run `pwd && ls -la` with `android_terminal`. Review the command, approve it once and check the exit code and output. If it fails, share the 诊断 (diagnostics) summary, phone model, Android version and failing step. Keep credentials and sign-in URLs private.
+5. Use the top left menu to open history or search titles and messages. Use the menu beside a conversation to rename or permanently delete it. Open a previous thread manually after upgrading. Subsequent launches try to resume the last selection. If a thread predates 0.1.0-alpha.3 and lacks the terminal tool, start a new one.
 
 ## Current capabilities
 
 | Area | Implementation |
 | --- | --- |
-| Runtime | Kotlin UI, Ubuntu 24.04.5, Termux PRoot and Codex CLI 0.178.0. The client connects to `codex app-server` over standard input and output. |
-| Account and conversations | Browser sign-in, account checks, sign-out, new threads, multi-turn chat, streaming and interruption. |
+| Runtime | Kotlin, Ubuntu 24.04.5, Termux PRoot and Codex CLI 0.178.0. The client connects to `codex app-server` over standard input and output. |
+| Account and conversations | Browser sign-in, sign-out, new threads, switching, pagination, search, rename, delete and resume. History is scoped to local `/root/project` threads visible to the current account. |
+| Chat | A packaged WebView renders streaming text, Markdown, highlighted code, copy buttons and collapsible commands. Stop a turn or switch between drafts held in memory. |
 | Tools and diagnostics | Shell checks, command approvals, execution status, input, cached and output token counts, and a copyable diagnostic summary. |
 | Updates | Online builds with the same signing key and runtime reuse the installation. The APK excludes the DSH service, pets, tavern features and phone control bridge. |
 
@@ -30,11 +32,11 @@ Model requests still reach an online service. Subscription usage depends on the 
 
 ## Proposed development order
 
-First retest the alpha.3 terminal, Agent commands and rejection on a phone.
+First verify upgrades, switching conversations and resuming after restart on a phone.
 
 | Priority | Goal | Acceptance criteria |
 | --- | --- | --- |
-| 1 | Conversations and workspaces | List, resume and switch threads. Continue after restart and keep separate conversations independent. |
+| 1 | Projects and containers | Create and switch project directories, filter history by project and show the active path and container status. |
 | 2 | Agent and usage comparisons | Compare identical tasks on the same account, model, reasoning effort and project. Record requests, caching, tool outcomes and available quota changes. |
 | 3 | Android permissions and device actions | Scope file access and phone actions. Support explicit approval, rejection, interruption and revocation. |
 | 4 | Upgrades and compatibility | Test interrupted downloads, process termination, additional devices and runtime migration while preserving user files. |

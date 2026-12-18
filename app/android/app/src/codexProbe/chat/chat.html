@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<style>@@STYLE@@</style>
+</head>
+<body>
+<div id="app">
+<header>
+<button class="icon" id="menu" aria-label="会话历史" data-icon="menu"></button>
+<button id="session"><b id="title">Codex Go</b><span id="sub"><i class="dot"></i><span id="connection">正在连接</span></span></button>
+<button class="icon" id="new" data-icon="new" aria-label="新会话"></button>
+<button class="icon" id="more" data-icon="dots" aria-label="设置"></button>
+</header>
+<main id="feed">
+<section id="home">
+<svg class="art" viewBox="0 0 244 142" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="v" x2=".83" y2=".93"><stop stop-color="#a79aff"/><stop offset="1" stop-color="#5144da"/></linearGradient>
+<linearGradient id="glass" x2=".85" y2=".8"><stop stop-color="#fff"/><stop offset="1" stop-color="#dedaff"/></linearGradient>
+<pattern id="dotsbg" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#aea5e1"/></pattern>
+<radialGradient id="glow"><stop stop-color="#d6d0ff"/><stop offset="1" stop-color="#eae7ff" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="122" cy="81" rx="119" ry="60" fill="url(#glow)"/>
+<rect x="18" y="33" width="208" height="78" rx="39" fill="url(#dotsbg)" opacity=".45"/>
+<g stroke-linejoin="round">
+<path d="M53 96 124 61l65 32-70 35z" fill="#eae8fe" stroke="#cac5fe"/>
+<path d="m53 96 66 32 70-35v6l-70 35-66-32z" fill="#d1ccff" stroke="#bdb7fa"/>
+<path d="m119 128 70-35v6l-70 35z" fill="#b4abf9"/>
+<path d="m62 85 61-31 58 29-62 31z" fill="#fff" stroke="#c2bafa"/>
+</g>
+<g transform="translate(108 16) rotate(12 33 34)">
+<rect width="64" height="67" rx="12" fill="url(#glass)" stroke="#b9b0f6" stroke-width="1.5"/>
+<path d="M15 15h32M15 23h21M15 31h35" stroke="#afa4f3" stroke-width="3" stroke-linecap="round"/>
+</g>
+<g transform="translate(79 37) rotate(-9 41 32)">
+<rect y="5" width="83" height="64" rx="14" fill="#4738c5"/>
+<rect width="83" height="64" rx="14" fill="url(#v)" stroke="#eeebff" stroke-width="1.5"/>
+<path d="m23 20 13 12-13 12m20 0h17" stroke="#fff" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M57 28q0 10 10 10-10 0-10 10 0-10-10-10 10 0 10-10M193 47q0 7 7 7-7 0-7 7 0-7-7-7 7 0 7-7" fill="#8775eb"/>
+</svg>
+<h1>今天想做什么？</h1>
+<p id="intro">正在准备手机上的 Ubuntu 工作区</p>
+<div id="ideas">
+<button data-prompt="请查看当前项目目录，概括文件结构和主要功能。"><span data-icon="folder"></span>了解项目结构<i data-icon="corner"></i></button>
+<button data-prompt="请使用 android_terminal 执行 pwd 和 ls -la，并返回实际输出。"><span data-icon="terminal"></span>查看当前目录<i data-icon="corner"></i></button>
+<button data-prompt="帮我写一个脚本，要求是"><span data-icon="code"></span>编写一个脚本<i data-icon="corner"></i></button>
+</div>
+</section>
+<button id="earlier" hidden>加载更早的消息</button>
+<section id="messages"></section>
+<div id="progress" hidden><span class="pulse"></span><span id="activity"></span></div>
+</main>
+<button class="icon" id="jump" data-icon="down" hidden aria-label="跳到最新"></button>
+<footer>
+<div id="notice" hidden><span id="noticeText"></span><button data-icon="close" aria-label="关闭"></button></div>
+<div id="loginBar"><span id="explain">启动本机容器</span><button id="login">启动容器</button></div>
+<div id="composer" hidden>
+<textarea id="input" rows="1" placeholder="给 Codex 发消息" maxlength="64000" aria-label="消息"></textarea>
+<div class="line">
+<button id="location"><span data-icon="folder"></span> /root/project</button>
+<button id="counter" aria-label="查看本次用量"></button>
+<button id="send" class="icon" aria-label="发送" data-icon="up"></button>
+</div>
+</div>
+</footer>
+</div>
+<div id="shade" hidden></div>
+<aside id="drawer" hidden>
+<div class="bar"><h2>会话</h2><button class="icon" data-icon="close" id="closeDrawer" aria-label="关闭"></button></div>
+<button class="primary" id="fresh"><span data-icon="plus"></span>新会话</button>
+<div id="filter"><span data-icon="search"></span><input type="search" id="query" placeholder="搜索标题和消息" maxlength="100"></div>
+<div id="threads"></div>
+<button class="option" id="settings"><span data-icon="gear"></span>设置<span class="version">v0.2.0 α1</span></button>
+</aside>
+<section id="sheet" hidden>
+<div class="handle"></div>
+<div class="bar"><h2 id="caption">设置</h2><button class="icon" data-icon="close" id="dismiss" aria-label="关闭"></button></div>
+<div id="options"></div>
+</section>
+<div id="toast" role="status" hidden></div>
+<script>@@SCRIPT@@</script>
+</body>
+</html>

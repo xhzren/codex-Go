@@ -1,10 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.xhzren.codexgo.probe" android:versionCode="103" android:versionName="0.1.0-alpha.3">
+    package="io.github.xhzren.codexgo.probe" android:versionCode="201" android:versionName="0.2.0-alpha.1">
     <!-- Internal sideload test, matching the host project's PRoot target. -->
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:theme="@style/Probe" android:icon="@drawable/icon" android:label="Codex Go 测试"
+    <application android:theme="@style/Probe" android:icon="@drawable/icon" android:label="Codex Go"
         android:extractNativeLibs="true" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".ProbeActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|uiMode"

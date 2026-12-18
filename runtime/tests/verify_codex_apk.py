@@ -19,6 +19,7 @@ import zipfile
 def check_package(path, codex_archive):
     with zipfile.ZipFile(path) as apk:
         assert apk.testzip() is None
+        assert b"window.receive" in apk.read("assets/chat.html")
         host = apk.read("assets/codex-code-mode-host")
         assert hashlib.sha256(host).hexdigest() == "0773310dbad6a13077377004ce94bef1d9861ea27b4bb4b94cd9bb9c0fed6fa8"
         settings = json.loads(apk.read("assets/terminal.json"))
@@ -128,8 +129,11 @@ stream_max_retries = 0
 """)
     env = dict(HOME=str(directory), CODEX_HOME=str(home), PATH=os.environ["PATH"],
                LANG="C.UTF-8", SHELL="/bin/sh")
-    proc = subprocess.Popen([qemu, exe, "app-server"], cwd=directory, env=env,
+    def launch():
+        return subprocess.Popen([qemu, exe, "app-server"], cwd=directory, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    proc = launch()
     seen = []
 
     def wait(match):
@@ -146,9 +150,12 @@ stream_max_retries = 0
         assert "result" in obj, obj
         return obj["result"]
 
-    try:
-        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.1.0"))
+    def initialize():
+        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.2.0-alpha.1"))
         print('{"method":"initialized"}', file=proc.stdin, flush=True)
+
+    try:
+        initialize()
         assert call(2, "account/read").get("account") is None
         th = call(3, "thread/start", cwd=str(directory), **settings)["thread"]["id"]
         for i in range(2):
@@ -161,6 +168,36 @@ stream_max_retries = 0
         turns = call(6, "thread/turns/list", threadId=th, limit=12, itemsView="full", sortDirection="desc")
         assert len(turns["data"]) == 2
         print("PASS: ARM64 app-server, two turns, two fixture requests, streaming, token usage")
+        # Restart the actual ARM64 server against its own on-disk history.
+        args = dict(cwd=str(directory), currentAccountOnly=True, limit=40, sortKey="updated_at",
+                    sourceKinds=["appServer", "cli", "vscode"])
+        call(31, "thread/name/set", threadId=th, name="测试标题")
+        call(32, "thread/unsubscribe", threadId=th)
+        proc.kill()
+        proc.wait()
+        proc = launch()
+        initialize()
+        matches = call(33, "thread/list", includedThreadIds=[th], **args)["data"]
+        assert len(matches) == 1 and matches[0]["id"] == th and matches[0]["name"] == "测试标题"
+        assert call(34, "thread/list", searchTerm="测试标题", **args)["data"][0]["id"] == th
+        scoped = {k: v for k, v in args.items() if k != "cwd"}
+        hits = call(35, "thread/search", searchTerm="Hello", **scoped)["data"]
+        assert hits[0]["thread"]["id"] == th
+        cfg = {k: v for k, v in settings.items() if k != "dynamicTools"}
+        restored = call(36, "thread/resume", threadId=th, excludeTurns=True, cwd=str(directory), **cfg)
+        assert restored["thread"]["id"] == th
+        opts = dict(threadId=th, limit=1, itemsView="full", sortDirection="desc")
+        latest = call(37, "thread/turns/list", **opts)
+        first = call(38, "thread/turns/list", cursor=latest["nextCursor"], **opts)
+        assert "Hello test 0" in str(first["data"]) and "Hello test 1" in str(latest["data"])
+        assert len(server.calls) == 2, "History operations must not submit a turn"
+        call(39, "turn/start", threadId=th, input=[dict(type="text", text="go again")])
+        assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
+        assert len(server.calls) == 3
+        assert "android_terminal" in str(json.loads(server.calls[-1])["tools"])
+        call(40, "thread/delete", threadId=th)
+        assert not call(41, "thread/list", **args)["data"]
+        print("PASS: rename, restart, list, search, resume, pagination, request counts, terminal retained, delete")
         project = directory / "project"
         project.mkdir()
         (project / "from-disk.txt").touch()
