@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.xhzren.codexgo.probe" android:versionCode="102" android:versionName="0.1.0-alpha.2">
+    package="io.github.xhzren.codexgo.probe" android:versionCode="103" android:versionName="0.1.0-alpha.3">
     <!-- Internal sideload test, matching the host project's PRoot target. -->
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />

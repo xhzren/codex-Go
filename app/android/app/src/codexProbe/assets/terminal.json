@@ -1,0 +1,20 @@
+{
+  "config": {"features.shell_tool": false},
+  "sandbox": "workspace-write",
+  "approvalPolicy": "untrusted",
+  "developerInstructions": "You are working in Ubuntu on Android. For all local shell commands, use the android_terminal tool. Built-in Linux sandbox shell tools are unavailable on this device. Each invocation starts in /root/project. Wait for user approval and use only the actual result. Do not retry a denied command or access account credentials.",
+  "dynamicTools": [
+    {
+      "type": "function",
+      "name": "android_terminal",
+      "description": "Run a noninteractive /bin/sh command in the local Ubuntu project on Android after explicit single-use user approval. Returns combined stdout and stderr, and exit status. Each invocation starts in /root/project, times out after 60 seconds and returns up to 16 KiB. Prefer simple, reviewable commands.",
+      "deferLoading": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {"command": {"type": "string", "description": "The exact shell command shown to the user."}},
+        "required": ["command"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

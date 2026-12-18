@@ -74,6 +74,25 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
         Os.rename(stage.path, root.path)
     }
 
+    // This add-on also runs on upgrades where install() returns immediately.
+    private fun installCodeHost() {
+        val digest = "0773310dbad6a13077377004ce94bef1d9861ea27b4bb4b94cd9bb9c0fed6fa8"
+        val dir = File(root,"usr/local/bin")
+        check(dir.canonicalPath == File(root.canonicalFile,"usr/local/bin").path)
+        val exe = File(dir,"codex-code-mode-host")
+        if (Files.isRegularFile(exe.toPath(), NOFOLLOW_LINKS) && exe.canExecute() &&
+            exe.length() == 61925720L && CodexDownload.sha256(exe) == digest) return
+        check(dir.usableSpace > 65L * 1024 * 1024) { "安装命令组件还需 65 MiB 空间" }
+        val temp = File.createTempFile("host-", ".new", dir)
+        try {
+            app.assets.open(exe.name).use {
+                CodexDownload.verifiedCopy(it,temp,61925720L,digest) {}
+            }
+            Os.chmod(temp.path, 493) // 0755
+            Os.rename(temp.path,exe.path)
+        } finally { temp.delete() }
+    }
+
     private fun config(path: String, content: String) {
         val target = File(root, path)
         check(target.canonicalPath == target.absolutePath && Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS))
@@ -111,7 +130,13 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
         config("etc/ssl/certs/ca-certificates.crt", bundle)
     }
 
-    private fun spawn(command: List<String>): Process {
+    fun shell(command: String): Process {
+        val project = File(root.canonicalFile,"root/project")
+        check(project.isDirectory && project.path == project.canonicalPath)
+        return spawn(listOf("/usr/bin/timeout","-k","2","60","/bin/sh","-c",command), terminal = true)
+    }
+
+    private fun spawn(command: List<String>, terminal: Boolean = false): Process {
         fun expand(value: String) = value.replace("{ROOTFS}", root.canonicalPath)
             .replace("{TMP}", temp.absolutePath).replace("{NATIVE_LIB_DIR}", native.absolutePath)
         val args = manifest.launchArgv.map(::expand).toMutableList()
@@ -119,7 +144,15 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
             val i = args.indexOf("/apex")
             if (i > 0 && args[i-1] == "-b") args.subList(i-1,i+1).clear()
         }
-        val builder = ProcessBuilder(args + command).directory(app.filesDir)
+        if (terminal) {
+            // Avoid exposing the normal login directory through the guest path.
+            // PRoot is path translation, not a security boundary. Require approval in the UI.
+            val mask = File(app.cacheDir,"terminal-codex")
+            check(mask.isDirectory || mask.mkdir())
+            args.addAll(args.indexOf("/usr/bin/env"), listOf("-b",mask.absolutePath + ":/root/.codex"))
+            args.removeAll { it.startsWith("CODEX_HOME=") }
+        }
+        val builder = ProcessBuilder(args + command).directory(app.filesDir).redirectErrorStream(terminal)
         builder.environment().apply {
             clear()
             put("PATH", "/system/bin:/system/xbin")
@@ -136,6 +169,8 @@ class Guest(private val app: Context, private val status: (String) -> Unit) {
         status("检查 ARM64 运行环境")
         check(File(native, "libproot.so").canExecute()) { "PRoot 加载器不可用" }
         install()
+        status("检查 Code Mode 命令组件")
+        installCodeHost()
         temp.mkdirs()
         status("配置 DNS 和系统证书")
         refreshDns()

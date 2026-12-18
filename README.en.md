@@ -4,16 +4,16 @@
 
 Codex Go is a community Android client. It uses the Ubuntu and PRoot container from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) to run the [OpenAI Codex CLI](https://github.com/openai/codex) on a phone. The goal is to let people sign in with ChatGPT, work on projects, run commands and eventually authorize specific Android actions. A second mode for connecting to Codex on a computer is planned.
 
-**The maintainer verified local mode on a physical phone with [0.1.0-alpha.2](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.1.0-alpha.2).** This build targets ARM64 devices running Android 9 or later. Wider device testing is pending.
+**The Ubuntu terminal in [0.1.0-alpha.3](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.1.0-alpha.3) is awaiting device verification.** This build targets ARM64 devices running Android 9 or later. Wider device testing is pending.
 
 ## Install and try it
 
-[Download the ARM64 online installer (28.9 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/b0a7f59be15900eeb1c7cde444181ec6ccaf9aa9/Codex-Go-0.1.0-alpha.2-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/b0a7f59be15900eeb1c7cde444181ec6ccaf9aa9/SHA256SUMS.txt)
+[Download the ARM64 online installer (51.3 MiB)](https://raw.githubusercontent.com/xhzren/codex-Go/d4a014b8dfcd237fa2a23237b8b52935b9c720ce/Codex-Go-0.1.0-alpha.3-arm64-online.apk) · [SHA-256](https://raw.githubusercontent.com/xhzren/codex-Go/d4a014b8dfcd237fa2a23237b8b52935b9c720ce/SHA256SUMS.txt)
 
-1. **Install over the alpha.1 online build and keep its data** to reuse the installed Codex. For a fresh install, reserve about 700 MB. First launch downloads about 119 MiB from OpenAI on GitHub and verifies both archive and executable.
+1. **Install over the alpha.1 or alpha.2 online build and keep its data** to reuse the installed Codex. For a fresh install, reserve about 800 MB. First launch downloads about 119 MiB from OpenAI on GitHub and verifies both archive and executable.
 2. Open Codex Go 测试. Tap 启动容器 (start container), then 检查终端 (check terminal). Look for `/root/project`, `aarch64` and `CODEX_GO_OK`.
 3. Tap 登录 ChatGPT and sign in on the official OpenAI page in the same phone's browser. Return to the app. No device code is required. Account security checks still apply.
-4. Ask Codex to run `pwd` and report the output. If it fails, share the 诊断 (diagnostics) summary, phone model, Android version and failing step. Keep credentials and sign-in URLs private.
+4. Ask Codex to run `pwd && ls -la` with `android_terminal`. Review the command, approve it once and check the exit code and output. If it fails, share the 诊断 (diagnostics) summary, phone model, Android version and failing step. Keep credentials and sign-in URLs private.
 
 ## Current capabilities
 
@@ -24,9 +24,13 @@ Codex Go is a community Android client. It uses the Ubuntu and PRoot container f
 | Tools and diagnostics | Shell checks, command approvals, execution status, input, cached and output token counts, and a copyable diagnostic summary. |
 | Updates | Online builds with the same signing key and runtime reuse the installation. The APK excludes the DSH service, pets, tavern features and phone control bridge. |
 
+**Command permissions** · Each compatible terminal call needs explicit approval. Commands start in `/root/project` and can access app files outside that directory and the network. Output is sent to the model. Approve only commands you understand.
+
 Model requests still reach an online service. Subscription usage depends on the model, context, caching, tools and service policies. Token counts do not directly measure quota. Equivalent desktop usage has yet to be established.
 
 ## Proposed development order
+
+First retest the alpha.3 terminal, Agent commands and rejection on a phone.
 
 | Priority | Goal | Acceptance criteria |
 | --- | --- | --- |

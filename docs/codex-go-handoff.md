@@ -18,7 +18,7 @@
 
 ## 1. 找到正确的基线
 
-`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现已验证的版本，可从 [alpha.2 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.1.0-alpha.2) 建工作分支。
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [alpha.3 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.1.0-alpha.3) 建工作分支。
 
 ```bash
 git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
@@ -42,14 +42,14 @@ git switch -c work/next-task
 
 ### 已发布在线版基线
 
-| 项目 | alpha.2 实测值 |
+| 项目 | alpha.3 构建值 |
 | --- | --- |
 | 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
-| 版本 | `0.1.0-alpha.2`，`versionCode=102`，最低 API 28，目标 API 28 |
+| 版本 | `0.1.0-alpha.3`，`versionCode=103`，最低 API 28，目标 API 28 |
 | 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
 | 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
 | 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
-| 已发布 APK SHA-256 | `3b4857102335201be06d7f9f837e8bc089cf983907bcc97caa7748a34ef0248c` |
+| 已发布 APK SHA-256 | `d57619a8946033bf17145d9fa2e2f5e7d0c1b57ccdbab710672be6f51d8db92d` |
 
 证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
 
@@ -150,11 +150,22 @@ test "$actual" = "$expected"
 - **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
 - **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`ProbeView.kt` 版本角标与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
 
+### alpha.3 终端实现和测试
+
+构建脚本单独校验并打包官方 ARM64 Code Mode host，`Guest.installCodeHost()` 在首次安装或复用原镜像后检查并原子安装到 `/usr/local/bin/codex-code-mode-host`。升级 CLI 时要同步构建脚本的压缩包版本与摘要、Guest 中的二进制长度与摘要及验证脚本。保留用户的 `/root/project` 和 `/root/.codex`。
+
+`assets/terminal.json` 通过实验性 app-server API 注册动态工具并关闭当前线程的内置 shell。线程仍使用 workspace-write。兼容终端通过独立 PRoot 进程执行，屏蔽常规登录目录路径，未提供文件系统或网络隔离。勿取消逐次确认。检查终端只运行固定自检，不消耗模型额度。只有实际发起 Agent 调用才能验收完整链路。
+
+```bash
+runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/TerminalJob.kt runtime/tests/TerminalJobTest.kt -d runtime/.work/jobs-test.jar
+(cd runtime/tests && java -cp ../.work/jobs-test.jar:../.cache/probe/kotlinc/lib/kotlin-stdlib.jar io.github.xhzren.codexgo.probe.TerminalJobTestKt)
+```
+
 ## 4. 升级检查与验收
 
 `Guest.install()` 读取应用私有目录中 `ubuntu/.installed` 的运行时标记。标记匹配会立即复用已有容器，标记不同则停止安装，避免覆盖已有文件。它和 Android 签名校验相互独立。
 
-下面的检查适用于从 alpha.1 或 alpha.2 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
+下面的检查适用于从 alpha.1 至 alpha.3 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
 
 ```bash
 python3 - "$apk" <<'PY'
@@ -171,7 +182,7 @@ python3 tooling/check_docs_hygiene.py
 git diff --check
 ```
 
-没有 QEMU 时去掉 `--qemu` 和其参数，只做包内容校验。在线版验证需要构建缓存的官方压缩包，跨机器可传 `--codex-archive` 指定已校验文件。QEMU 使用本机模拟服务，不需要真实账号。涉及镜像或下载逻辑时再跑以下回归测试。
+没有 QEMU 时去掉 `--qemu` 和其参数，只做包内容校验。在线版验证需要构建缓存的官方压缩包，跨机器可传 `--codex-archive` 指定已校验文件。QEMU 使用本机模拟服务，不需要真实账号。脚本会在临时目录运行包内 Code Mode 组件并验证普通调用、Code Mode 调用和拒绝。模拟确认后的固定命令在主机执行，仍需真机验证 Android PRoot。涉及镜像或下载逻辑时再跑以下回归测试。
 
 ```bash
 python3 -I runtime/tests/test_runtime_fetch.py
@@ -184,7 +195,7 @@ python3 -I runtime/tests/test_runtime_layers.py
 1. 在已完成在线版安装的手机上直接覆盖更新，可用 `adb install -r "$apk"`。保留应用数据，确认没有重新下载，旧测试文件仍在。
 2. 在独立测试环境验证首次安装。启动后检查终端输出包含 `/root/project`、`aarch64` 和 `CODEX_GO_OK`。
 3. 从手机系统浏览器完成 OpenAI 登录，切回应用确认账号状态。验证取消后可以重试，避免打印登录地址和凭据。
-4. 验证纯文本、第二轮上下文、`pwd`、命令审批、停止和新会话。真实模型调用可能消耗额度。
+4. 验证纯文本、第二轮上下文、`pwd && ls -la` 的真实退出码与输出、单次批准与拒绝、停止和新会话。真实模型调用可能消耗额度。
 5. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
 
 ## 5. 更新记录与发布到 GitHub

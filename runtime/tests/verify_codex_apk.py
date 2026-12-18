@@ -6,6 +6,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import signal
 import subprocess
 import tarfile
@@ -17,6 +19,12 @@ import zipfile
 def check_package(path, codex_archive):
     with zipfile.ZipFile(path) as apk:
         assert apk.testzip() is None
+        host = apk.read("assets/codex-code-mode-host")
+        assert hashlib.sha256(host).hexdigest() == "0773310dbad6a13077377004ce94bef1d9861ea27b4bb4b94cd9bb9c0fed6fa8"
+        settings = json.loads(apk.read("assets/terminal.json"))
+        assert settings["config"]["features.shell_tool"] is False
+        assert settings["sandbox"] == "workspace-write"
+        assert settings["dynamicTools"][0]["name"] == "android_terminal"
         info = json.loads(apk.read("assets/runtime/manifest.json"))
         assert info["abi"] == "arm64-v8a"
         for name, meta in info["jniLibs"].items():
@@ -28,7 +36,7 @@ def check_package(path, codex_archive):
         assert "--cwd=/root/project" in info["launch"]["argv"]
         with tarfile.open(fileobj=io.BytesIO(image), mode="r:gz") as archive:
             for name in ["bin/sh", "etc/os-release", "usr/bin/env", "usr/bin/mktemp",
-                         "usr/bin/cat", "usr/bin/rm", "usr/bin/uname", "root/project",
+                         "usr/bin/cat", "usr/bin/rm", "usr/bin/uname", "usr/bin/timeout", "usr/bin/ls", "root/project",
                          "etc/resolv.conf", "etc/ssl/certs/ca-certificates.crt"]:
                 # Ubuntu uses merged /usr.
                 archive.getmember("usr/" + name if name.startswith("bin/") else name)
@@ -52,7 +60,7 @@ def check_package(path, codex_archive):
                 binary = archive.extractfile("usr/local/bin/codex").read()
             assert hashlib.sha256(binary).hexdigest() == info["codexSha256"]
     print("PASS: APK, PRoot, Ubuntu, Codex", info["runtimeVersion"])
-    return binary
+    return binary, host, settings
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -64,20 +72,46 @@ class Fixture(BaseHTTPRequestHandler):
         self.end_headers()
         item = dict(type="message", id="msg1", role="assistant",
                     content=[dict(type="output_text", text="PONG")])
+        test = self.server.test
+        if test is not None:
+            self.server.test = None
+            tools = json.loads(self.server.calls[-1])["tools"]
+            names = [tool.get("name") for tool in tools]
+            assert "exec_command" not in names
+            if test == "direct":
+                assert "android_terminal" in names
+                item = dict(type="function_call", name="android_terminal", id="fc1", call_id="direct",
+                            arguments=json.dumps({"command": "pwd && ls -la"}))
+            else:
+                assert "exec" in names and "android_terminal" in str(tools)
+                item = dict(type="custom_tool_call", name="exec", id="ctc1", call_id=test,
+                            input='text(await tools.android_terminal({command: "pwd && ls -la"}))')
         usage = dict(input_tokens=100, input_tokens_details=dict(cached_tokens=50),
                      output_tokens=20, total_tokens=120)
         for event in [
             dict(type="response.created", response=dict(id="r1")),
-            dict(type="response.output_item.added", item={**item, "content": []}),
+            dict(type="response.output_item.added", item=item if test else {**item, "content": []}),
             dict(type="response.output_text.delta", delta="PONG"),
             dict(type="response.output_item.done", item=item),
             dict(type="response.completed", response=dict(id="r1", usage=usage)),
         ]:
+            if test and event["type"] == "response.output_text.delta":
+                continue
             self.wfile.write(("event: " + event["type"] + "\ndata: " + json.dumps(event) + "\n\n").encode())
             self.wfile.flush()
 
 
-def run_fixture(directory, binary, qemu, server):
+def run_fixture(directory, binary, host, settings, qemu, server):
+    server.test = None
+    # A QEMU guest cannot exec another ARM64 ELF on x86 without binfmt_misc.
+    # Only this temporary test directory uses a wrapper, never the Android APK.
+    qemu = str(Path(shutil.which(qemu)).resolve())
+    native_host = directory / "host.arm64"
+    native_host.write_bytes(host)
+    native_host.chmod(0o700)
+    wrapper = directory / "codex-code-mode-host"
+    wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([qemu, str(native_host)]) + ' "$@"\n')
+    wrapper.chmod(0o700)
     home = directory / ".codex"
     home.mkdir()
     exe = directory / "codex"
@@ -113,11 +147,10 @@ stream_max_retries = 0
         return obj["result"]
 
     try:
-        call(1, "initialize", clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.1.0"))
+        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.1.0"))
         print('{"method":"initialized"}', file=proc.stdin, flush=True)
         assert call(2, "account/read").get("account") is None
-        th = call(3, "thread/start", cwd=str(directory), approvalPolicy="untrusted",
-                  sandbox="workspace-write")["thread"]["id"]
+        th = call(3, "thread/start", cwd=str(directory), **settings)["thread"]["id"]
         for i in range(2):
             call(4+i, "turn/start", threadId=th, input=[dict(type="text", text=f"Hello test {i}")])
             out = wait(lambda msg: msg.get("method") == "turn/completed")
@@ -128,6 +161,35 @@ stream_max_retries = 0
         turns = call(6, "thread/turns/list", threadId=th, limit=12, itemsView="full", sortDirection="desc")
         assert len(turns["data"]) == 2
         print("PASS: ARM64 app-server, two turns, two fixture requests, streaming, token usage")
+        project = directory / "project"
+        project.mkdir()
+        (project / "from-disk.txt").touch()
+        for i, mode in enumerate(("direct", "code", "denied")):
+            server.test = mode
+            if mode != "direct":
+                settings["config"]["features.code_mode_only"] = True
+            tid = call(10+i, "thread/start", cwd=str(project), **settings)["thread"]["id"]
+            turn = call(20+i, "turn/start", threadId=tid, input=[dict(type="text", text="test")])["turn"]
+            msg = wait(lambda m: m.get("method") in ("item/tool/call", "turn/completed"))
+            assert msg["method"] == "item/tool/call", msg
+            params = msg["params"]
+            assert params["threadId"] == tid and params["turnId"] == turn["id"]
+            assert params["tool"] == "android_terminal"
+            assert params["arguments"] == {"command": "pwd && ls -la"}
+            # Host fixture simulates the approval UI. Never run model-supplied input here.
+            approved = mode != "denied"
+            text = subprocess.check_output(["/bin/sh", "-c", "pwd && ls -la"], cwd=project,
+                                           text=True) if approved else "User declined the command."
+            result = dict(success=approved, contentItems=[dict(type="inputText", text=text)])
+            print(json.dumps(dict(id=msg["id"], result=result)), file=proc.stdin, flush=True)
+            finished = wait(lambda m: m.get("method") == "turn/completed")
+            assert finished["params"]["turn"]["status"] == "completed"
+            answer = str(json.loads(server.calls[-1])["input"][-1])
+            if approved:
+                assert str(project) in answer and "from-disk.txt" in answer, answer
+            else:
+                assert "declined" in answer and "from-disk.txt" not in answer, answer
+            print("PASS: terminal RPC", mode)
     finally:
         proc.kill()
         proc.wait()
@@ -145,11 +207,11 @@ if __name__ == "__main__":
             raise TimeoutError("Codex fixture timed out")
 
         signal.signal(signal.SIGALRM, timeout)
-        signal.alarm(90)
+        signal.alarm(150)
         with TemporaryDirectory(dir=Path.cwd()) as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             server.calls = []
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                run_fixture(Path(tmp), data, args.qemu, server)
+                run_fixture(Path(tmp), *data, args.qemu, server)
             finally:
                 server.shutdown()
