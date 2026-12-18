@@ -18,7 +18,7 @@
 
 ## 1. 找到正确的基线
 
-`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [alpha.3 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.1.0-alpha.3) 建工作分支。
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.2.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.2.0-alpha.1) 建工作分支。
 
 ```bash
 git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
@@ -32,7 +32,7 @@ git switch -c work/next-task
 
 | 入口 | 用途 |
 | --- | --- |
-| [Android 测试包源码](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime/app/android/app/src/codexProbe) | `AndroidManifest.xml` 管理包名、版本、权限。`ProbeActivity.kt` 管理对话、登录与审批。`ProbeView.kt` 管理界面。 |
+| [Android 测试包源码](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime/app/android/app/src/codexProbe) | `AndroidManifest.xml` 管理包名、版本、权限。`ProbeActivity.kt` 管理对话、登录与审批。`ProbeView.kt` 连接离线聊天页与原生操作。`Conversations.kt` 处理会话读取、搜索与翻页。 |
 | [容器启动](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/app/android/app/src/codexProbe/kotlin/Guest.kt) | `Guest.kt` 安装并启动 PRoot，配置 DNS 和系统证书。`CodexDownload.kt` 验证首装下载。`Rpc.kt` 通过标准输入输出与 Codex 通信。 |
 | [APK 构建脚本](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/app/android/build-codex-probe.sh) | 直接使用 Kotlin、D8 和 Android SDK 构建测试包。默认 Flutter 和 DSH 发布流程不适用于该 APK。 |
 | [镜像生成](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/runtime/lib/codex_image.py) | `runtime/build-runtime.sh` 选择 ARM64 输入和校验值，`codex_image.py` 组装 Ubuntu、启动参数和安装清单。 |
@@ -42,14 +42,14 @@ git switch -c work/next-task
 
 ### 已发布在线版基线
 
-| 项目 | alpha.3 构建值 |
+| 项目 | 0.2.0-alpha.1 构建值 |
 | --- | --- |
 | 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
-| 版本 | `0.1.0-alpha.3`，`versionCode=103`，最低 API 28，目标 API 28 |
+| 版本 | `0.2.0-alpha.1`，`versionCode=201`，最低 API 28，目标 API 28 |
 | 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
 | 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
 | 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
-| 已发布 APK SHA-256 | `d57619a8946033bf17145d9fa2e2f5e7d0c1b57ccdbab710672be6f51d8db92d` |
+| 已发布 APK SHA-256 | `53e25bf3d82ecee66c93bc2dbe1db508bb56158a24d70bc36f380abcdca39ded` |
 
 证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
 
@@ -148,9 +148,17 @@ test "$actual" = "$expected"
 
 - **已有相同在线镜像且只改客户端**时，可以用 `CODEX_ONLINE=1 bash app/android/build-codex-probe.sh --reuse-image`。换到新机器、切换安装类型、改镜像或升级 Codex 后应完整构建。
 - **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
-- **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`ProbeView.kt` 版本角标与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
+- **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`chat/chat.html`、`chat/chat.js` 的版本文案与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
 
-### alpha.3 终端实现和测试
+### 0.2.0-alpha.1 聊天与会话测试
+
+`app/android/bundle-chat.py` 将 `codexProbe/chat/` 和固定哈希的 markdown-it 14.1.1、PrismJS 1.30.0 打包为单页资源，并附带许可。构建机首次需要访问 registry.npmjs.org。手机端使用系统 WebView，禁止该页面联网、访问文件、跳转或执行消息中的脚本。登录和命令审批保留在原生层。修改脚本后须重新打包以更新 CSP 哈希。
+
+装有 Playwright Python 和 Chromium 的测试主机可运行 `python3 -I runtime/tests/verify_chat_ui.py "$apk"`，用模拟的安卓接口验证成品页面。下文 QEMU 脚本还会测试临时会话的重命名、进程重启、标题和正文搜索、恢复、翻页、请求数和永久删除。不要用真实会话跑删除测试。
+
+应用将最近会话 ID 保存在私有偏好设置中，重启通过 `thread/list` 的 `currentAccountOnly`、`cwd` 和 `includedThreadIds` 复核。`thread/resume` 沿用原线程工具，禁止重复传递 `dynamicTools`。历史记录由容器中的 Codex 保存。旧版首次升级没有最近 ID，需从侧栏选择。退出账号会清除选择与界面草稿，容器内项目和会话文件会保留。
+
+### 0.1.0-alpha.3 终端实现和测试
 
 构建脚本单独校验并打包官方 ARM64 Code Mode host，`Guest.installCodeHost()` 在首次安装或复用原镜像后检查并原子安装到 `/usr/local/bin/codex-code-mode-host`。升级 CLI 时要同步构建脚本的压缩包版本与摘要、Guest 中的二进制长度与摘要及验证脚本。保留用户的 `/root/project` 和 `/root/.codex`。
 
@@ -165,7 +173,7 @@ runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/T
 
 `Guest.install()` 读取应用私有目录中 `ubuntu/.installed` 的运行时标记。标记匹配会立即复用已有容器，标记不同则停止安装，避免覆盖已有文件。它和 Android 签名校验相互独立。
 
-下面的检查适用于从 alpha.1 至 alpha.3 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
+下面的检查适用于从 0.1.0 系列或 0.2.0-alpha.1 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
 
 ```bash
 python3 - "$apk" <<'PY'
@@ -196,7 +204,8 @@ python3 -I runtime/tests/test_runtime_layers.py
 2. 在独立测试环境验证首次安装。启动后检查终端输出包含 `/root/project`、`aarch64` 和 `CODEX_GO_OK`。
 3. 从手机系统浏览器完成 OpenAI 登录，切回应用确认账号状态。验证取消后可以重试，避免打印登录地址和凭据。
 4. 验证纯文本、第二轮上下文、`pwd && ls -la` 的真实退出码与输出、单次批准与拒绝、停止和新会话。真实模型调用可能消耗额度。
-5. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
+5. 在侧栏搜索、重命名、切换会话，重启后继续上次对话，核对上下文、代码复制、终端审批、取消删除与删除临时会话。确认切换账号后不自动打开上一账号的会话。
+6. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
 
 ## 5. 更新记录与发布到 GitHub
 
