@@ -35,13 +35,44 @@ class ProbeActivity : Activity() {
     private var loginId: String? = null
     private var loginDialog: AlertDialog? = null
     private var approval: AlertDialog? = null
+    private var modeDialog: AlertDialog? = null
+    private var mode = ApprovalMode.ASK
+    private val patches = mutableMapOf<String,String>()
     private var session: String? = null
     private var turn: String? = null
     private var usage = ""
     private val insights by lazy { Insights(ui) }
     private val workspace by lazy { Workspace(this,ui,::projectChanged) }
     private val cwd get() = workspace.current.cwd
-    private fun config() = JSONObject(toolConfig.replace("/root/project",cwd)).put("cwd",cwd)
+    private fun config(selected: ApprovalMode = mode) =
+        selected.configure(JSONObject(toolConfig.replace("/root/project",cwd)).put("cwd",cwd),turn = false)
+
+    private fun setMode(next: ApprovalMode) {
+        modeDialog?.dismiss()
+        modeDialog = null
+        mode = next
+        ui.emit("approvalMode",obj("mode" to next.key,"label" to next.label))
+    }
+
+    private fun chooseMode(key: String) {
+        val next = ApprovalMode.values().find { it.key == key } ?: return
+        if (modeDialog != null || !logged || busy || turn != null || approval != null) return
+        if (next != ApprovalMode.FULL) return setMode(next)
+        val selected = session
+        val project = cwd
+        val client = rpc
+        val dialog = AlertDialog.Builder(this).setTitle("开启完全访问权限？")
+            .setMessage("仅当前会话生效。Codex 可以不经逐次确认执行命令、联网、修改或删除本应用能访问的文件，包括其他项目。命令输出可能发给模型。\n\n不会授予新的安卓权限。切换会话、项目或重启后恢复「请求批准」。仅在信任任务和项目时开启。")
+            .setNegativeButton("取消",null)
+            .setPositiveButton("确认开启") { _,_ ->
+                if (logged && !busy && turn == null && client === rpc && selected == session && project == cwd)
+                    setMode(next)
+            }.create()
+        modeDialog = dialog
+        dialog.setOnDismissListener { if (modeDialog === dialog) modeDialog = null }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+    }
 
     private lateinit var conversations: Conversations
     private val prefs by lazy { getSharedPreferences("history",MODE_PRIVATE) }
@@ -59,6 +90,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun projectChanged() {
+        setMode(ApprovalMode.ASK)
         session?.let { rpc?.call("thread/unsubscribe",obj("threadId" to it)) {} }
         session = null
         insights.reset()
@@ -127,6 +159,7 @@ class ProbeActivity : Activity() {
             }
             "workspace" -> if ((!busy && !workspace.working) || p.str("op") == "storage") workspace.handle(p)
             else -> if (!busy && !workspace.working) when (p.str("action")) {
+                "approvalMode" -> chooseMode(p.str("mode"))
                 "account" -> account()
                 "check" -> if (client != null) checkShell()
                 "shutdown" -> disconnect("已手动停止，可重新启动")
@@ -151,6 +184,7 @@ class ProbeActivity : Activity() {
                 .setNegativeButton("取消",null).setPositiveButton("退出") { _,_ ->
                     lock(true)
                     call("account/logout") {
+                        setMode(ApprovalMode.ASK)
                         select(null)
                         prefs.edit().clear().apply()
                         logged = false
@@ -209,6 +243,7 @@ class ProbeActivity : Activity() {
 
     private fun newSession(unsubscribe: Boolean = true) {
         insights.reset()
+        setMode(ApprovalMode.ASK)
         select(null,unsubscribe)
         ui.emit("clear")
         ui.state("已准备新会话","发送第一条消息后保存")
@@ -219,7 +254,7 @@ class ProbeActivity : Activity() {
         val client = rpc ?: return
         lock(true)
         ui.state("正在恢复会话","仅加载本机历史")
-        val args = config().apply {
+        val args = config(ApprovalMode.ASK).apply {
             remove("dynamicTools") // Only thread/start accepts these. Codex persists the original tool definitions.
             put("threadId",id)
             put("excludeTurns",true)
@@ -233,6 +268,7 @@ class ProbeActivity : Activity() {
             }
             conversations.page(client,id) { page ->
                 if (page != null) {
+                    setMode(ApprovalMode.ASK)
                     select(id)
                     insights.reset()
                     ui.emit("clear",obj("id" to id,"title" to conversations.titles[id]))
@@ -268,6 +304,8 @@ class ProbeActivity : Activity() {
     }
 
     private fun disconnect(reason: String) {
+        setMode(ApprovalMode.ASK)
+        patches.clear()
         rpc?.close()
         rpc = null
         guest = null
@@ -325,7 +363,7 @@ class ProbeActivity : Activity() {
                 rpc = client
                 client.start()
                 call("initialize",obj("capabilities" to obj("experimentalApi" to true),"clientInfo" to obj("name" to "codex_go_probe",
-                    "title" to "Codex Go","version" to "0.4.0-alpha.1"))) {
+                    "title" to "Codex Go","version" to "0.4.0-alpha.2"))) {
                     client.send(obj("method" to "initialized"))
                     stage = "Ubuntu / Codex / app-server 通过"
                     readAccount()
@@ -492,26 +530,30 @@ class ProbeActivity : Activity() {
             ui.note("已拒绝命令，未执行。")
             respond(false,"User declined the command. Do not retry.")
         }
+        fun runApproved() {
+            approval = null
+            if (!active() || job != null) {
+                respond(false,"Turn no longer active.")
+            } else {
+                insights.tool("started")
+                ui.state("正在执行命令","Ubuntu · 最长 60 秒")
+                ui.emit("command",obj("running" to true,"command" to command,"status" to "执行中","output" to ""))
+                execute(command) { result ->
+                    insights.tool("exit",result.exit)
+                    val text = "Exit code: ${result.exit}\n${result.output}"
+                    ui.emit("command",obj("command" to command,"status" to "退出 ${result.exit}","output" to text))
+                    ui.state("Codex 正在处理","终端退出码 ${result.exit}")
+                    respond(result.exit == 0,text)
+                }
+            }
+        }
+        if (mode.automatic(command)) return runApproved()
         val dialog = AlertDialog.Builder(this).setTitle("允许在 Ubuntu 中执行一次？")
             .setMessage("起始目录 $cwd\n此命令可访问工作区外的应用文件和网络，输出会发送给模型。只允许你理解的命令。\n\n$command")
             .setNegativeButton("拒绝") { _,_ -> decline() }
             .setOnCancelListener { decline() }
             .setPositiveButton("允许一次") { _,_ ->
-                approval = null
-                if (!active() || job != null) {
-                    respond(false,"Turn no longer active.")
-                } else {
-                    insights.tool("started")
-                    ui.state("正在执行命令","Ubuntu · 最长 60 秒")
-                    ui.emit("command",obj("running" to true,"command" to command,"status" to "执行中","output" to ""))
-                    execute(command) { result ->
-                        insights.tool("exit",result.exit)
-                        val text = "Exit code: ${result.exit}\n${result.output}"
-                        ui.emit("command",obj("command" to command,"status" to "退出 ${result.exit}","output" to text))
-                        ui.state("Codex 正在处理","终端退出码 ${result.exit}")
-                        respond(result.exit == 0,text)
-                    }
-                }
+                runApproved()
             }.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
         approval = dialog
@@ -519,7 +561,7 @@ class ProbeActivity : Activity() {
 
     private fun sendText(raw: String) {
         val text = raw.trim()
-        if (!logged || busy || text.isEmpty()) return
+        if (!logged || busy || modeDialog != null || text.isEmpty()) return
         if (runCatching { workspace.current.root }.isFailure) {
             ui.note("项目目录不可用，请切换项目")
             return
@@ -534,6 +576,7 @@ class ProbeActivity : Activity() {
             ui.note(text,true)
             val input = JSONArray().put(obj("type" to "text","text" to text))
             val args = obj("threadId" to id,"input" to input)
+            mode.configure(args,turn = true)
             insights.applyTo(args)
             call("turn/start",args) {
                 turn = it.optJSONObject("turn")?.optString("id")
@@ -557,26 +600,43 @@ class ProbeActivity : Activity() {
         fun reply(result: JSONObject) = client.send(obj("id" to id,"result" to result))
         when (method) {
             "item/tool/call" -> terminalRequest(p,::reply)
-            "item/commandExecution/requestApproval","item/fileChange/requestApproval" -> {
-                val command = p.optString("command","")
-                // This build cannot review patches. Never grant a write exception blindly.
-                if (stopping || job != null || approval != null || method.contains("fileChange") || command.isBlank() ||
-                    p.optString("threadId") != session || p.optString("turnId") != turn) {
-                    reply(obj("decision" to "decline"))
-                    ui.note("已拒绝无法预览的操作或额外写入权限。")
-                    return
+            "item/commandExecution/requestApproval","item/fileChange/requestApproval","item/permissions/requestApproval" -> {
+                val grant = method == "item/permissions/requestApproval"
+                val file = method == "item/fileChange/requestApproval"
+                val permissions = p.optJSONObject("permissions")
+                fun active() = logged && !stopping && turn != null && job == null &&
+                    p.str("threadId") == session && p.str("turnId") == turn && rpc === client
+                fun decide(allow: Boolean) {
+                    val yes = allow && active()
+                    if (grant) reply(obj("permissions" to (if (yes) permissions else obj()),"scope" to "turn"))
+                    else reply(obj("decision" to if (yes) "accept" else "decline"))
                 }
-                fun decide(value: String) {
-                    approval = null
-                    reply(obj("decision" to value))
+                if (!active() || approval != null) return decide(false)
+                val command = p.str("command")
+                val network = p.optJSONObject("networkApprovalContext")
+                val details = when {
+                    grant -> permissions?.toString(2)
+                    file -> patches[p.str("itemId")]
+                    command.isNotBlank() || network != null ->
+                        listOfNotNull(command,network?.toString(2),p.optJSONObject("additionalPermissions")?.toString(2)).joinToString("\n")
+                    else -> null
                 }
-                approval = AlertDialog.Builder(this).setTitle("允许本次命令？")
-                    .setMessage("可能超出工作区沙箱，请核对命令。\n${p.optString("cwd")}\n\n$command")
-                    .setNegativeButton("拒绝") { _,_ -> decide("decline") }
-                    .setPositiveButton("允许一次") { _,_ -> decide("accept") }
-                    .setOnCancelListener { decide("decline") }.show()
+                if (details.isNullOrBlank() || details.length > 16000 ||
+                    (file && p.str("grantRoot").isNotEmpty()) ||
+                    (command.isNotBlank() && !TerminalJob.reviewable(command))) {
+                    ui.note("无法完整核对操作或授权范围，已拒绝。")
+                    return decide(false)
+                }
+                // A remaining server request is never a generic grant for future commands.
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(if (grant) "允许本轮使用这些权限？" else if (file) "允许本次文件修改？" else "允许本次操作？")
+                    .setMessage("请核对范围，可能涉及工作区外的文件或网络。\n${p.str("cwd")}\n$details")
+                    .setNegativeButton("拒绝") { _,_ -> approval = null; decide(false) }
+                    .setPositiveButton(if (grant) "允许本轮" else "允许一次") { _,_ -> approval = null; decide(true) }
+                    .setOnCancelListener { approval = null; decide(false) }.show()
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+                approval = dialog
             }
-            "item/permissions/requestApproval" -> reply(obj("permissions" to obj(),"scope" to "turn"))
             else -> client.send(obj("id" to id,"error" to obj("code" to -32601,"message" to "Unsupported request")))
         }
     }
@@ -595,6 +655,14 @@ class ProbeActivity : Activity() {
             return
         }
         if (session == null || p.optString("threadId") != session) return
+        val patch = p.optJSONObject("item")
+        if (patch?.str("type") == "fileChange" && turn != null && p.str("turnId") == turn) {
+            val id = patch.str("id")
+            if (method == "item/started" && id.isNotEmpty()) {
+                val changes = patch.optJSONArray("changes")
+                if (changes != null && changes.length() > 0) patches[id] = changes.toString(2)
+            } else if (method == "item/completed") patches.remove(id)
+        }
         when (method) {
             "item/started" -> when (p.optJSONObject("item")?.str("type")) {
                 "reasoning" -> ui.state("正在思考","等待回复")
@@ -620,6 +688,7 @@ class ProbeActivity : Activity() {
             "turn/completed" -> {
                 val result = p.optJSONObject("turn") ?: return
                 if (turn != null && result.optString("id") != turn) return
+                patches.clear()
                 insights.finished(result)
                 val status = result.optString("status")
                 ui.complete()
@@ -639,7 +708,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun diagnostics() {
-        val report = "Codex Go 0.4.0-alpha.1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
+        val report = "Codex Go 0.4.0-alpha.2 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
             "Ubuntu 24.04.5 · Codex 0.178.0\n$stage\n终端 $terminal\nChatGPT 登录 $logged\n最近错误 $lastIssue"
         val dialog = AlertDialog.Builder(this).setTitle("本机诊断").setMessage(report)
             .setPositiveButton("复制") { _,_ ->
@@ -657,6 +726,7 @@ class ProbeActivity : Activity() {
         clearLogin()
         approval?.dismiss()
         findViewById<android.view.ViewGroup>(android.R.id.content).removeAllViews()
+        modeDialog?.dismiss()
         ui.destroy()
         super.onDestroy()
     }

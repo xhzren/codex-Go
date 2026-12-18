@@ -4,6 +4,7 @@ const el=id=>document.getElementById(id);
 const make=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
 const send=(action,data={})=>window.Native.post(JSON.stringify({action,...data}));
 const paths={
+shield:'M12 2 4 5v6c0 5 3.5 8.5 8 11 4.5-2.5 8-6 8-11V5zM8.5 11.5l2.5 2.5 4.5-5',
 back:'M20 12H4m7-7-7 7 7 7',doc:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
 import:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',export:'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5',
 check:'M4 13l5 5L20 6',
@@ -105,6 +106,8 @@ function setState(s){
   pending.querySelector('small').textContent='已结束';pending=null
  }
  state=s;
+ el('approval').disabled=s.busy||!s.logged;
+ if((s.busy||!s.logged)&&el('sheet').classList.contains('approvalSheet'))close();
  el('composer').hidden=!s.logged;el('loginBar').hidden=s.logged;
  el('login').textContent=s.action;el('login').disabled=s.busy;
  el('connection').textContent=s.running?'正在处理':s.logged?'本机已连接':s.online?'等待登录':s.busy?'启动中':'已停止';
@@ -124,6 +127,7 @@ function toast(s){
  toastTimer=setTimeout(()=>el('toast').hidden=true,1900)
 }
 function close(){
+ el('sheet').classList.remove('approvalSheet');
  el('drawer').hidden=el('sheet').hidden=el('shade').hidden=true;clearTimeout(searchTimer);request++;
  query.blur()
 }
@@ -134,9 +138,44 @@ function option(label,ic,fn,disabled=false,danger=false){
  b.innerHTML=icon(ic);b.append(document.createTextNode(label));b.disabled=disabled;
  b.onclick=()=>{close();fn()};el('options').append(b)
 }
+let approvalMode='ask';
+const modes=[
+ ['ask','请求批准','兼容终端逐条询问，工作区外操作和联网由 Codex 请求批准。'],
+ ['assist','帮我批准','由 Codex 自动审核。兼容终端仅对常用只读命令免确认。'],
+ ['full','完全访问权限','允许直接执行命令、联网和修改应用可访问的文件。']
+];
+function updateApproval(mode){
+ const choice=modes.find(v=>v[0]===mode)||modes[0];
+ approvalMode=choice[0];
+ const button=el('approval');
+ button.dataset.mode=approvalMode;
+ button.setAttribute('aria-label','审批模式：'+choice[1]);
+ el('approvalLabel').textContent=choice[1]
+}
+function approvalPicker(){
+ if(!state.logged||state.busy)return;
+ sheet('如何批准 Codex 操作？');
+ el('sheet').classList.add('approvalSheet');
+ const area=el('options');
+ for(const [key,name,description] of modes){
+  const b=make('button','modeOption');
+  b.dataset.mode=key;b.setAttribute('aria-pressed',String(approvalMode===key));
+  const copy=make('span');copy.append(make('b','',name),make('small','',description));
+  b.append(copy);
+  if(approvalMode===key){const tick=make('i');tick.innerHTML=icon('check');b.append(tick)}
+  b.onclick=()=>{close();if(approvalMode!==key&&!state.busy)send('approvalMode',{mode:key})};
+  area.append(b)
+ }
+ const help=make('button','modeHelp','了解更多');
+ const detail=make('div','info','仅当前会话有效。新建或切换会话、切换项目和重启后恢复「请求批准」。\n\n「帮我批准」对 Codex 支持的操作使用自动审核，可能使用额外额度。安卓兼容终端单独判断，只自动执行 pwd、ls -la、uname -m、whoami 等限定形式。写入、联网或无法判断的命令仍会询问。\n\n兼容终端不提供项目隔离。允许的命令可能访问其他项目和网络，输出会发送给模型。完全访问不会新增安卓系统权限。');
+ detail.hidden=true;
+ help.onclick=()=>{detail.hidden=!detail.hidden;help.textContent=detail.hidden?'了解更多':'收起说明';if(!detail.hidden)detail.scrollIntoView({block:'nearest'})};
+ area.append(help,detail)
+}
+el('approval').onclick=approvalPicker;
 function settings(){
  sheet('设置');
- el('options').append(make('div','info','Codex Go   ·   v0.4.0-alpha.1\nUbuntu 24.04.5   /   Codex CLI 0.178.0\n'+state.status+'\n'+(usage||state.detail||'')));
+ el('options').append(make('div','info','Codex Go   ·   v0.4.0-alpha.2\nUbuntu 24.04.5   /   Codex CLI 0.178.0\n'+state.status+'\n'+(usage||state.detail||'')));
  workspace.settings();
  option('模型与用量','code',insights.open,!state.logged);
  option(state.action,'user',()=>send('account'),state.busy,state.logged);
@@ -201,6 +240,7 @@ const insights=usagePanel({el,make,send,close,state:()=>state,toast,icon});
 window.backPanel=()=>{if(insights.back()||workspace.back())return true;if(el('shade').hidden)return false;close();return true};
 window.receive=(event,p)=>{
  switch(event){
+ case 'approvalMode':updateApproval(p.mode);break;
  case 'limits':case 'catalog':case 'meter':case 'modelInfo':insights.receive(event,p);break;
  case 'projects':draftProject=p.id;workspace.receive(event,p);break;
  case 'storage':case 'fileBusy':case 'files':workspace.receive(event,p);break;

@@ -170,7 +170,7 @@ function usagePanel(controls){
   hint(t,'电脑端用相同任务，记录官方用量页或 /status 中同一窗口的剩余百分比。真实发送会使用额度，跨重置请重测。百分比有取整和延迟，差值为 0 也不能证明消耗相同。')
  }
  function report(){
-  const lines=['Codex Go 0.4.0-alpha.1 · CLI 0.178.0','本次打开后发送 '+series+' 轮，列出最近 '+turns.length+' 轮'];
+  const lines=['Codex Go 0.4.0-alpha.2 · CLI 0.178.0','本次打开后发送 '+series+' 轮，列出最近 '+turns.length+' 轮'];
   for(const t of [...turns].reverse()){
    lines.push('#'+t.index+' '+(t.model||'默认')+' / '+(t.effort||'默认')+(t.reroute?' → '+t.reroute:'')+' '+t.status+
     (t.ms!=null?' '+t.ms+' ms':'')+' · 用量更新 '+t.updates+' 次 · '+tools(t));

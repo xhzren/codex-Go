@@ -21,10 +21,36 @@ def verify(page, html):
 
     assert last() == {"action": "ready"}
     emit("state", busy=False, logged=False, online=False, action="启动容器")
+    assert page.locator("#approval").is_disabled()
     page.click("#login")
     assert last()["action"] == "account"
     online = dict(logged=True, online=True, action="退出账号")
     emit("state", busy=False, **online)
+    page.set_viewport_size(dict(width=320, height=568))
+    assert page.locator("#approvalLabel").inner_text() == "请求批准"
+    page.click("#approval")
+    assert page.locator(".modeOption").count() == 3
+    assert page.locator(".modeOption[aria-pressed=true]").get_attribute("data-mode") == "ask"
+    page.click(".modeHelp")
+    assert page.locator(".approvalSheet .info").is_visible()
+    page.click(".modeOption[data-mode=assist]")
+    assert last() == dict(action="approvalMode", mode="assist")
+    emit("approvalMode", mode="assist")
+    page.click("#approval")
+    page.click(".modeOption[data-mode=full]")
+    assert last() == dict(action="approvalMode", mode="full")
+    # A cancelled native dialog emits no event. Never elevate on the web click alone.
+    assert page.locator("#approvalLabel").inner_text() == "帮我批准"
+    emit("approvalMode", mode="full")
+    assert page.locator("#approvalLabel").inner_text() == "完全访问权限"
+    emit("state", busy=True, running=True, **online)
+    assert page.locator("#approval").is_disabled()
+    emit("state", busy=False, **online)
+    page.click("#approval")
+    page.click(".modeOption[data-mode=ask]")
+    assert last() == dict(action="approvalMode", mode="ask")
+    emit("approvalMode", mode="ask")
+    assert page.locator("#approvalLabel").inner_text() == "请求批准"
     for width, height in [(320, 568), (360, 380), (650, 360), (800, 1024), (390, 824)]:
         page.set_viewport_size(dict(width=width, height=height))
         assert page.evaluate("document.documentElement.scrollWidth===window.innerWidth")

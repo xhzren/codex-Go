@@ -158,7 +158,7 @@ stream_max_retries = 0
         return obj["result"]
 
     def initialize():
-        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.4.0-alpha.1"))
+        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.4.0-alpha.2"))
         print('{"method":"initialized"}', file=proc.stdin, flush=True)
 
     try:
@@ -287,6 +287,42 @@ stream_max_retries = 0
             if mode == "direct":
                 compare.append(dict(requests=2, updates=2, result="from-disk.txt", status="completed"))
             print("PASS:", arch, "terminal RPC", mode, "two requests, two usage updates")
+        # Reuse one thread across policy changes. The dynamic tool still reaches the host.
+        settings["config"].pop("features.code_mode_only", None)
+        ask = ("untrusted", "user", "workspace-write", "workspaceWrite")
+        assist = ("on-request", "auto_review", "workspace-write", "workspaceWrite")
+        full = ("never", "user", "danger-full-access", "dangerFullAccess")
+
+        def profile_for(mode):
+            return {**settings, "approvalPolicy": mode[0], "approvalsReviewer": mode[1], "sandbox": mode[2]}
+
+        def check_profile(response, mode):
+            assert response["approvalPolicy"] == mode[0]
+            assert response["approvalsReviewer"] == mode[1]
+            assert response["sandbox"]["type"] == mode[3]
+
+        for i, mode in enumerate((ask, assist, full)):
+            started = call(100+i, "thread/start", cwd=str(project), **profile_for(mode))
+            check_profile(started, mode)
+        tid = started["thread"]["id"]
+        for i, (policy, reviewer, _, kind) in enumerate((full, ask, assist, full)):
+            sandbox = dict(type=kind)
+            if kind == "workspaceWrite":
+                sandbox["networkAccess"] = False
+            server.test = "direct"
+            turn = call(110+i, "turn/start", threadId=tid, approvalPolicy=policy, approvalsReviewer=reviewer,
+                        sandboxPolicy=sandbox, input=[dict(type="text", text="pwd && ls -la")])["turn"]
+            msg = wait(lambda m: m.get("method") in ("item/tool/call", "turn/completed"))
+            assert msg["method"] == "item/tool/call" and msg["params"]["tool"] == "android_terminal"
+            assert msg["params"]["threadId"] == tid and msg["params"]["turnId"] == turn["id"]
+            result = dict(success=True, contentItems=[dict(type="inputText", text="fixture")])
+            print(json.dumps(dict(id=msg["id"], result=result)), file=proc.stdin, flush=True)
+            assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
+        call(120, "thread/unsubscribe", threadId=tid)
+        restore = profile_for(ask)
+        restore.pop("dynamicTools")
+        check_profile(call(121, "thread/resume", threadId=tid, excludeTurns=True, cwd=str(project), **restore), ask)
+        print("PASS:", arch, "approval modes, same-thread changes, host tool dispatch, restricted resume")
         return compare
     finally:
         proc.kill()

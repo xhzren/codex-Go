@@ -4,13 +4,13 @@
 
 Codex Go 是一款社区开发的 Android 客户端。它沿用 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 的 Ubuntu 和 PRoot 容器，在手机里运行 [OpenAI Codex CLI](https://github.com/openai/codex)。目标是让用户用自己的 ChatGPT 账号在手机上读写项目、执行命令，并逐步接入可控的安卓权限和手机操作。后续还计划支持连接电脑上的 Codex。
 
-**当前版本为 [0.4.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.4.0-alpha.1)，新增模型和推理强度选择、账号额度查询及电脑对照。** 维护者已确认 0.3.0-alpha.1 多项目版真机测试正常。新版等待真机与真实账号验证。支持 Android 9 及以上 ARM64 手机，建议更新系统 WebView。
+**当前版本为 [0.4.0-alpha.2](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.4.0-alpha.2)，本次仅新增三档审批模式。** 新版等待真机与真实账号验证。支持 Android 9 及以上 ARM64 手机，建议更新系统 WebView。
 
 ## 安装与首次使用
 
-[下载 ARM64 在线版 APK（51.4 MiB）](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/Codex-Go-0.4.0-alpha.1-arm64-online.apk) · [SHA-256 校验文件](https://raw.githubusercontent.com/xhzren/codex-Go/efe32b353b1656a415e82cfc75961747062ebf9e/SHA256SUMS.txt)
+[下载 ARM64 在线版 APK（51.4 MiB）](https://raw.githubusercontent.com/xhzren/codex-Go/87d0a457c85477b7b02449588a919c2b88c5e975/Codex-Go-0.4.0-alpha.2-arm64-online.apk) · [SHA-256 校验文件](https://raw.githubusercontent.com/xhzren/codex-Go/87d0a457c85477b7b02449588a919c2b88c5e975/SHA256SUMS.txt)
 
-1. **从 0.1.0、0.2.0 或 0.3.0 系列在线版直接覆盖安装，请勿卸载或清除数据。** 应用会自动启动已安装的容器，复用原有 Codex。全新安装请预留约 800 MB，首次点击「启动容器」会从 OpenAI 的 GitHub 下载约 119 MiB，并校验压缩包和程序。
+1. **从 0.1.0、0.2.0、0.3.0 系列或 0.4.0-alpha.1 在线版直接覆盖安装，请勿卸载或清除数据。** 应用会自动启动已安装的容器，复用原有 Codex。全新安装请预留约 800 MB，首次点击「启动容器」会从 OpenAI 的 GitHub 下载约 119 MiB，并校验压缩包和程序。
 2. 打开「Codex Go」，点右上角「…」进入设置，选择「检查终端」。默认项目正常时会看到 `/root/project`、`aarch64` 和 `CODEX_GO_OK`。
 3. 若尚未登录，点「登录 ChatGPT」，在同一部手机的系统浏览器中完成 OpenAI 登录后切回应用。无需设备授权码，账号自身的多因素验证仍然有效。
 4. 让 Codex 使用 `android_terminal` 执行 `pwd && ls -la`。核对命令后点「允许一次」，展开命令卡片查看结果。遇到问题可在设置中复制「运行诊断」摘要，附上机型、Android 版本和失败步骤。请勿分享凭据或完整登录链接。
@@ -32,7 +32,17 @@ Codex Go 是一款社区开发的 Android 客户端。它沿用 [DSH Go](https:/
 | 模型与用量 | 手动读取官方额度窗口。显示会话累计和本次打开后最近 20 轮输入、缓存、输出、推理、耗时和终端结果。可复制不含账号与聊天原文的摘要。 |
 | 版本更新 | 同签名、同运行时的在线版覆盖更新能复用容器。测试包没有加载 DSH 服务、宠物、酒馆或手机操控桥。 |
 
-**命令权限**　兼容终端每次执行前都需要确认。命令从所选项目目录启动。各项目共用一个容器，获准执行的命令可访问工作区外的应用文件和网络。输出会发送给模型。只允许你理解的命令。
+## 审批模式
+
+登录后，在没有任务运行时点输入框下方的盾牌按钮。选择从下一条消息生效。
+
+| 模式 | 行为 |
+| --- | --- |
+| 请求批准（默认） | 兼容终端每次执行前询问，可允许一次或拒绝。 |
+| 帮我批准 | 对支持的操作使用 Codex 自动审核，可能消耗额外额度。安卓兼容终端单独判断，仅 `pwd`、`ls -la`、`uname -m`、`whoami` 等限定形式免确认。写入、联网或无法判断的终端命令仍会询问。 |
+| 完全访问权限 | 在安卓原生弹窗二次确认后，兼容终端可直接执行命令、联网、修改或删除应用可访问的文件，包括其他项目。不会增加安卓系统权限。 |
+
+仅当前会话有效。新建或切换会话、切换项目、退出账号或重启应用后恢复「请求批准」。各项目共用一个容器，兼容终端没有项目间隔离，命令输出会发送给模型。只在可信项目中开启完全访问。
 
 本地模式下，模型请求仍发送到在线服务。ChatGPT 订阅用量由服务端计算，模型、上下文、缓存和工具调用都会影响消耗。界面中的 token 数不能直接换算为额度百分比，与电脑端的等量消耗尚未验证。
 
