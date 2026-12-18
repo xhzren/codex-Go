@@ -1,0 +1,253 @@
+# Codex Go 开发交接、构建与签名
+
+[项目目标和优先级](../README.md) · [版本记录与接续任务](../CHANGELOG.md) · [仓库规则](../AGENTS.md)
+
+## 换账号前先确认三件事
+
+| 需要延续的内容 | 如何保留 |
+| --- | --- |
+| 源码和进度 | 从 GitHub 拉取 `feature/codex-runtime`。换 Codex 或 ChatGPT 账号后，让新会话先读上述三份文档，无需旧聊天记录。 |
+| 提交和发布权限 | 新账号需能向 `xhzren/codex-Go` 写入。若 GitHub 身份也更换，原管理员应在退出前授予新身份访问权限。重新连接 GitHub 插件或使用 `gh auth login`，核对目标仓库。 |
+| 覆盖安装能力 | **在失去旧构建环境之前，私下加密备份 `sign.p12` 和 `pass`，并完成一次恢复检查。** 克隆公开仓库、下载旧 APK 或更换账号都无法恢复原私钥。 |
+
+手机内的账号由官方 Codex 管理。接手开发不需要移交 ChatGPT 登录态、浏览器 Cookie 或手机中的 `auth.json`。在同一部手机切换账号可先退出再登录，工作区和历史会保留。转交手机前另行处理私人文件。
+
+### 给新开发会话的开场说明
+
+> 请从 xhzren/codex-Go 的 feature/codex-runtime 最新提交接手，先看 AGENTS.md、README.md、CHANGELOG.md 和 docs/codex-go-handoff.md。确认开发分支、已发布标签与签名条件。沿用 Android 本地 Codex 方案，只做本次指定的任务。结束时更新开发记录，说明测试结果和未验证项。未经授权不要发版。
+
+## 1. 找到正确的基线
+
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现已验证的版本，可从 [alpha.2 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.1.0-alpha.2) 建工作分支。
+
+```bash
+git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
+cd codex-Go
+git status --short --branch
+git log -3 --oneline
+git switch -c work/next-task
+```
+
+以下命令在仓库根目录用 Bash 执行。每节示例注明了要复用的变量。涉及签名、提交或发布的命令请按需分段执行。已有工作区先确认工作树干净，再更新本地开发基线。不要用强推覆盖别人的提交。
+
+| 入口 | 用途 |
+| --- | --- |
+| [Android 测试包源码](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime/app/android/app/src/codexProbe) | `AndroidManifest.xml` 管理包名、版本、权限。`ProbeActivity.kt` 管理对话、登录与审批。`ProbeView.kt` 管理界面。 |
+| [容器启动](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/app/android/app/src/codexProbe/kotlin/Guest.kt) | `Guest.kt` 安装并启动 PRoot，配置 DNS 和系统证书。`CodexDownload.kt` 验证首装下载。`Rpc.kt` 通过标准输入输出与 Codex 通信。 |
+| [APK 构建脚本](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/app/android/build-codex-probe.sh) | 直接使用 Kotlin、D8 和 Android SDK 构建测试包。默认 Flutter 和 DSH 发布流程不适用于该 APK。 |
+| [镜像生成](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/runtime/lib/codex_image.py) | `runtime/build-runtime.sh` 选择 ARM64 输入和校验值，`codex_image.py` 组装 Ubuntu、启动参数和安装清单。 |
+| [包验证脚本](https://github.com/xhzren/codex-Go/blob/feature/codex-runtime/runtime/tests/verify_codex_apk.py) | 校验镜像、PRoot 库和 Codex。可用 QEMU 测试两轮模拟对话。 |
+
+## 2. 保存和恢复签名
+
+### 已发布在线版基线
+
+| 项目 | alpha.2 实测值 |
+| --- | --- |
+| 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
+| 版本 | `0.1.0-alpha.2`，`versionCode=102`，最低 API 28，目标 API 28 |
+| 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
+| 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
+| 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
+| 已发布 APK SHA-256 | `3b4857102335201be06d7f9f837e8bc089cf983907bcc97caa7748a34ef0248c` |
+
+证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
+
+```bash
+set -euo pipefail
+umask 077
+expected=7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb
+check_codex_signer() {
+    local dir="$1" actual
+    test -s "$dir/sign.p12" && test -s "$dir/pass" || return 1
+    actual=$(keytool -exportcert -keystore "$dir/sign.p12" \
+        -storepass:file "$dir/pass" -alias codexgo | sha256sum | cut -d' ' -f1)
+    printf 'Certificate SHA-256  %s\n' "$actual"
+    test "$actual" = "$expected"
+}
+```
+
+### 旧环境备份
+
+默认密钥目录是 `runtime/.work/probe-apk/keys`，在线包和完整包共用。若构建时设置过 `PROBE_KEYS`，请使用当时指定的目录。**不要在备份前清理 `runtime/.work`，也不要把原始文件放入 Git、Release、聊天或静态下载目录。**
+
+先运行上面的函数定义，再执行以下命令。示例在仓库外创建私有目录。GPG 会交互式要求输入新的备份口令，请将口令与加密文件分别保存在自己控制的安全位置。
+
+```bash
+old_keys="${PROBE_KEYS:-runtime/.work/probe-apk/keys}"
+check_codex_signer "$old_keys"
+private_dir=$(mktemp -d ../codex-backup.XXXXXXXX)
+backup="$private_dir/codex-go-signing.tar.gpg"
+tar -C "$old_keys" -cf - sign.p12 pass | \
+    gpg --symmetric --cipher-algo AES256 --output "$backup"
+printf 'Encrypted backup  %s\n' "$backup"
+```
+
+务必将加密文件移出临时环境。用下节流程在空目录恢复，核对指纹后再放弃旧环境。切勿将备份口令作为命令行参数或写入日志。
+
+### 新环境恢复
+
+先运行上面的 `check_codex_signer` 定义。将 `backup` 指向私下带来的加密文件。使用空目录避免覆盖其他项目的密钥。
+
+```bash
+backup=/path/to/codex-go-signing.tar.gpg
+test -s "$backup"
+PROBE_KEYS=$(mktemp -d "$(cd .. && pwd)/codex-signing.XXXXXXXX")
+export PROBE_KEYS
+gpg --decrypt "$backup" | tar -C "$PROBE_KEYS" -xf - sign.p12 pass
+chmod 700 "$PROBE_KEYS"
+chmod 600 "$PROBE_KEYS/sign.p12" "$PROBE_KEYS/pass"
+check_codex_signer "$PROBE_KEYS"
+```
+
+下次打开终端要重新设置 `PROBE_KEYS` 为恢复后的绝对目录。找不到原密钥时仍能开发和测试，但请使用独立测试设备或模拟器。构建脚本在找不到 `sign.p12` 时会自动生成新密钥。**新密钥即使别名相同，也不能覆盖现有 APK。** 不要为解决签名冲突直接卸载用户手机上的旧版。
+
+## 3. 准备工具与构建
+
+使用 x86_64 Linux、Bash、JDK 21（含 `keytool`）、Python 3.12、curl、tar、xz、unzip、OpenSSL 和 GNU coreutils。另备 Git、GnuPG、GitHub CLI。可选安装 `qemu-user` 和 Android platform-tools。已验证的构建环境使用 Python 3.12.14 和 zlib 1.3.2。
+
+安装 Android SDK 命令行工具后，按本机路径设置 `ANDROID_HOME`。已有平台和构建工具时可跳过安装。
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+    "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+```
+
+构建脚本会校验 Kotlin 2.1.21、R8 8.8.34、XZ 1.10 和运行时依赖。在线版在构建机器上也会下载官方 Codex 包来校验并生成清单。首次构建需能访问 GitHub、Ubuntu、Termux、Google 和 Maven 仓库。
+
+**开发自测**可在独立目录使用临时签名。下方括号把环境变量限制在子进程中。构建产物会占用与发布包相同的输出路径，发布前必须使用原签名重新构建并复核。
+
+```bash
+(
+  export PROBE_KEYS="$(pwd)/runtime/.work/local-test-keys"
+  CODEX_ONLINE=1 bash app/android/build-codex-probe.sh
+)
+```
+
+**准备可覆盖升级的在线包**时，先完成上一节的指纹检查。以下变量会在后续验证、发布命令中继续使用。
+
+```bash
+set -euo pipefail
+export PROBE_KEYS="${PROBE_KEYS:-$PWD/runtime/.work/probe-apk/keys}"
+check_codex_signer "$PROBE_KEYS"
+CODEX_ONLINE=1 bash app/android/build-codex-probe.sh
+out=runtime/.work/probe-apk/online
+name=$(awk 'NR==1 {print $2}' "$out/SHA256SUMS.txt")
+apk="$out/$name"
+(cd "$out" && sha256sum --check SHA256SUMS.txt)
+"$BUILD_TOOLS/zipalign" -c 4 "$apk"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk"
+actual=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" | \
+    awk '/Signer #1 certificate SHA-256 digest/ {print $NF}')
+test "$actual" = "$expected"
+"$BUILD_TOOLS/aapt" dump badging "$apk" | grep -E '^(package:|native-code:|sdkVersion:|targetSdkVersion:)'
+```
+
+- **已有相同在线镜像且只改客户端**时，可以用 `CODEX_ONLINE=1 bash app/android/build-codex-probe.sh --reuse-image`。换到新机器、切换安装类型、改镜像或升级 Codex 后应完整构建。
+- **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
+- **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`ProbeView.kt` 版本角标与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
+
+## 4. 升级检查与验收
+
+`Guest.install()` 读取应用私有目录中 `ubuntu/.installed` 的运行时标记。标记匹配会立即复用已有容器，标记不同则停止安装，避免覆盖已有文件。它和 Android 签名校验相互独立。
+
+下面的检查适用于从 alpha.1 或 alpha.2 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
+
+```bash
+python3 - "$apk" <<'PY'
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    m = json.loads(apk.read("assets/runtime/manifest.json"))
+assert m["runtimeVersion"] == "codex-0.178.0-1327fe9bfa01"
+assert m["codexSha256"] == "fc56ff3620a5b77ec2514f989311e9fcfd5ecef297d2bd8586fa88fa39ee3511"
+assert "codexDownload" in m
+print(m["runtimeVersion"])
+PY
+python3 -I runtime/tests/verify_codex_apk.py "$apk" --qemu "$(command -v qemu-aarch64)"
+python3 tooling/check_docs_hygiene.py
+git diff --check
+```
+
+没有 QEMU 时去掉 `--qemu` 和其参数，只做包内容校验。在线版验证需要构建缓存的官方压缩包，跨机器可传 `--codex-archive` 指定已校验文件。QEMU 使用本机模拟服务，不需要真实账号。涉及镜像或下载逻辑时再跑以下回归测试。
+
+```bash
+python3 -I runtime/tests/test_runtime_fetch.py
+python3 -I runtime/tests/test_runtime_consumers.py
+python3 -I runtime/tests/test_runtime_layers.py
+```
+
+真机依次测试以下场景，并将机型、系统版本、结果或未测试原因写入开发记录。
+
+1. 在已完成在线版安装的手机上直接覆盖更新，可用 `adb install -r "$apk"`。保留应用数据，确认没有重新下载，旧测试文件仍在。
+2. 在独立测试环境验证首次安装。启动后检查终端输出包含 `/root/project`、`aarch64` 和 `CODEX_GO_OK`。
+3. 从手机系统浏览器完成 OpenAI 登录，切回应用确认账号状态。验证取消后可以重试，避免打印登录地址和凭据。
+4. 验证纯文本、第二轮上下文、`pwd`、命令审批、停止和新会话。真实模型调用可能消耗额度。
+5. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
+
+## 5. 更新记录与发布到 GitHub
+
+**每次开发都先更新 [CHANGELOG.md](../CHANGELOG.md)**，包括未发布的改动。变更目标、优先级或当前状态时同步 `README.md` 和 `README.en.md`。构建或签名方式变化时更新本文。按授权范围推送，避免将密钥、构建缓存、聊天记录或工作区数据加入版本库。
+
+发布前确认代码与文档已提交，构建产物与即将打标签的提交一致。新账号需先配置 Git 提交身份和推送认证，独立分发仓库也需要有效的提交身份。合入开发分支后从该分支的干净工作树运行下列命令。需保留前面定义的 `apk`、`out`、`name` 和环境变量。以下流程用于已经获准发布的新版本。
+
+```bash
+repo=xhzren/codex-Go
+gh auth status
+gh api "repos/$repo" --jq '[.full_name,.permissions.push]'
+test "$(git branch --show-current)" = feature/codex-runtime
+test -z "$(git status --porcelain)"
+commit=$(git rev-parse HEAD)
+test "$(git ls-remote origin refs/heads/feature/codex-runtime | cut -f1)" = "$commit"
+version=$("$BUILD_TOOLS/aapt" dump badging "$apk" | sed -n "1s/.*versionName='\([^']*\)'.*/\1/p")
+test -n "$version"
+tag="codex-go-v$version"
+remote_tag=$(git ls-remote origin "refs/tags/$tag")
+test -z "$remote_tag"
+notes="$out/release-notes.md"
+```
+
+在 `$notes` 写明安装方式、变化、升级条件、测试范围、限制、校验值与上游致谢。先创建草稿，确保下载有效后再公开，避免发布空版本。
+
+```bash
+test -s "$notes"
+gh release create "$tag" --repo "$repo" --target "$commit" --draft --prerelease \
+    --title "Codex Go $version · Android ARM64" --notes-file "$notes"
+if ! gh release upload "$tag" "$apk" "$out/SHA256SUMS.txt" --repo "$repo"; then
+    echo "上传未完成，请保留草稿并检查附件状态。" >&2
+fi
+```
+
+**若附件上传返回 401**，先确认当前 GitHub 身份、仓库及写权限。alpha.1 和 alpha.2 的附件接口无法上传，但仓库允许正常推送。两版均以独立分支托管在线 APK 和校验文件，再从 Release 正文链接到固定提交。仅在仓库允许且文件小于 GitHub 普通 Git 单文件上限时采用该方式。不要把完整大包或密钥推入源码分支。
+
+```bash
+dist=$(mktemp -d)
+branch="downloads/$tag"
+cp "$apk" "$out/SHA256SUMS.txt" "$dist/"
+git -C "$dist" init -b "$branch"
+git -C "$dist" add -- "$name" SHA256SUMS.txt
+git -C "$dist" commit -m "Distribute $tag from $commit"
+git -C "$dist" push "https://github.com/$repo.git" "HEAD:refs/heads/$branch"
+base="https://raw.githubusercontent.com/$repo/$(git -C "$dist" rev-parse HEAD)"
+printf '[下载 APK](%s/%s) · [SHA-256](%s/SHA256SUMS.txt)\n' "$base" "$name" "$base"
+verify_dir=$(mktemp -d)
+curl -fsSL --retry 2 "$base/$name" -o "$verify_dir/$name"
+curl -fsSL --retry 2 "$base/SHA256SUMS.txt" -o "$verify_dir/SHA256SUMS.txt"
+cmp "$out/SHA256SUMS.txt" "$verify_dir/SHA256SUMS.txt"
+(cd "$verify_dir" && sha256sum --check SHA256SUMS.txt)
+"$BUILD_TOOLS/apksigner" verify --print-certs "$verify_dir/$name"
+```
+
+采用分发分支时，把上面输出的两个链接放到 `$notes` 顶部。若附件上传正常，则从草稿下载附件到空目录，对比原校验文件并复核签名。确认没有同名标签、草稿指向正确提交后执行下列操作。若中途失败，先检查现有标签和草稿再续做，勿覆盖已发布的版本。
+
+```bash
+git push origin "$commit:refs/tags/$tag"
+gh release edit "$tag" --repo "$repo" --tag "$tag" --target "$commit" \
+    --notes-file "$notes" --draft=false --prerelease
+gh api "repos/$repo/releases/tags/$tag" --jq '[.html_url,.draft,.prerelease,.target_commitish]'
+git ls-remote origin "refs/tags/$tag"
+```
+
+最后从公开发布页点击下载，检查实际链接、文件大小、SHA-256、证书和源码标签。把实际结果补回开发记录，按授权同步首页与开发分支。只在文档同步时将文档提交带到 `main`，避免顺带合入未批准的应用改动。
