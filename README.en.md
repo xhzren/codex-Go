@@ -4,7 +4,7 @@
 
 Codex Go is a community Android client. It uses the Ubuntu and PRoot container from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) to run the [OpenAI Codex CLI](https://github.com/openai/codex) on a phone. The goal is to let people sign in with ChatGPT, work on projects, run commands and eventually authorize specific Android actions. A second mode for connecting to Codex on a computer is planned.
 
-**[0.2.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.2.0-alpha.1) adds a new chat interface and local conversation history.** The maintainer confirmed that the previous terminal build worked on a phone. Device testing for this update is pending. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
+**[0.2.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.2.0-alpha.1) adds a new chat interface and local conversation history.** On the tested phone, the maintainer confirmed that old conversations resumed, new conversations kept separate contexts, the last conversation reopened after restart, and terminal commands and approvals worked. Use Android 9 or later on ARM64 with an up-to-date Android System WebView.
 
 ## Install and try it
 
@@ -32,7 +32,7 @@ Model requests still reach an online service. Subscription usage depends on the 
 
 ## Proposed development order
 
-First verify upgrades, switching conversations and resuming after restart on a phone.
+The next priority is managing multiple projects and the local container.
 
 | Priority | Goal | Acceptance criteria |
 | --- | --- | --- |
