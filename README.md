@@ -4,7 +4,7 @@
 
 Codex Go 是一款社区开发的 Android 客户端。它沿用 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 的 Ubuntu 和 PRoot 容器，在手机里运行 [OpenAI Codex CLI](https://github.com/openai/codex)。目标是让用户用自己的 ChatGPT 账号在手机上读写项目、执行命令，并逐步接入可控的安卓权限和手机操作。后续还计划支持连接电脑上的 Codex。
 
-**当前版本为 [0.2.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.2.0-alpha.1)，新增聊天界面和本机会话管理。** 维护者已反馈 0.1.0-alpha.3 终端可用，新版等待真机复测。支持 Android 9 及以上 ARM64 手机，请保持 Android 系统 WebView 为最新可用版本。
+**当前版本为 [0.2.0-alpha.1](https://github.com/xhzren/codex-Go/releases/tag/codex-go-v0.2.0-alpha.1)，新增聊天界面和本机会话管理。** 维护者已在真机上验证旧会话续聊、新会话上下文独立、重启恢复和终端审批，均未发现问题。支持 Android 9 及以上 ARM64 手机，请保持 Android 系统 WebView 为最新可用版本。
 
 ## 安装与首次使用
 
@@ -32,7 +32,7 @@ Codex Go 是一款社区开发的 Android 客户端。它沿用 [DSH Go](https:/
 
 ## 接下来的目标
 
-先在真机验证覆盖安装、会话切换和重启恢复。接下来按下面的顺序开发。
+下一阶段优先支持多项目工作区和容器管理。
 
 | 顺序 | 目标 | 完成标准 |
 | --- | --- | --- |
