@@ -38,6 +38,7 @@ class ProbeActivity : Activity() {
     private var session: String? = null
     private var turn: String? = null
     private var usage = ""
+    private val insights by lazy { Insights(ui) }
     private val workspace by lazy { Workspace(this,ui,::projectChanged) }
     private val cwd get() = workspace.current.cwd
     private fun config() = JSONObject(toolConfig.replace("/root/project",cwd)).put("cwd",cwd)
@@ -60,6 +61,7 @@ class ProbeActivity : Activity() {
     private fun projectChanged() {
         session?.let { rpc?.call("thread/unsubscribe",obj("threadId" to it)) {} }
         session = null
+        insights.reset()
         usage = ""
         conversations.reset()
         conversations = Conversations(ui,cwd)
@@ -99,6 +101,9 @@ class ProbeActivity : Activity() {
                 else ui.note("复制失败，请选择较短的文本")
             }
             "diagnostics" -> diagnostics()
+            "limits" -> if (logged && client != null) insights.limits(client)
+            "models" -> if (logged && client != null) insights.models(client)
+            "chooseModel" -> if (logged && !busy) insights.choose(p)
             "list" -> if (client != null && logged) conversations.list(client,p)
             "older" -> if (client != null && logged && session == id && p.str("cursor").isNotEmpty()) {
                 conversations.page(client,id,p.str("cursor")) { page ->
@@ -149,6 +154,7 @@ class ProbeActivity : Activity() {
                         select(null)
                         prefs.edit().clear().apply()
                         logged = false
+                        insights.reset(account = true)
                         conversations.reset()
                         ui.emit("clear",obj("forget" to true))
                         readAccount()
@@ -202,6 +208,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun newSession(unsubscribe: Boolean = true) {
+        insights.reset()
         select(null,unsubscribe)
         ui.emit("clear")
         ui.state("已准备新会话","发送第一条消息后保存")
@@ -227,7 +234,9 @@ class ProbeActivity : Activity() {
             conversations.page(client,id) { page ->
                 if (page != null) {
                     select(id)
+                    insights.reset()
                     ui.emit("clear",obj("id" to id,"title" to conversations.titles[id]))
+                    insights.thread(result)
                     ui.emit("history",page)
                     ui.state("会话已恢复","本机工作区 · $cwd")
                 } else {
@@ -267,6 +276,7 @@ class ProbeActivity : Activity() {
         approval?.dismiss()
         approval = null
         logged = false
+        insights.reset(account = true)
         session = null
         turn = null
         usage = ""
@@ -315,7 +325,7 @@ class ProbeActivity : Activity() {
                 rpc = client
                 client.start()
                 call("initialize",obj("capabilities" to obj("experimentalApi" to true),"clientInfo" to obj("name" to "codex_go_probe",
-                    "title" to "Codex Go","version" to "0.3.0-alpha.1"))) {
+                    "title" to "Codex Go","version" to "0.4.0-alpha.1"))) {
                     client.send(obj("method" to "initialized"))
                     stage = "Ubuntu / Codex / app-server 通过"
                     readAccount()
@@ -478,6 +488,7 @@ class ProbeActivity : Activity() {
         }
         fun decline() {
             approval = null
+            insights.tool("denied")
             ui.note("已拒绝命令，未执行。")
             respond(false,"User declined the command. Do not retry.")
         }
@@ -490,9 +501,11 @@ class ProbeActivity : Activity() {
                 if (!active() || job != null) {
                     respond(false,"Turn no longer active.")
                 } else {
+                    insights.tool("started")
                     ui.state("正在执行命令","Ubuntu · 最长 60 秒")
                     ui.emit("command",obj("running" to true,"command" to command,"status" to "执行中","output" to ""))
                     execute(command) { result ->
+                        insights.tool("exit",result.exit)
                         val text = "Exit code: ${result.exit}\n${result.output}"
                         ui.emit("command",obj("command" to command,"status" to "退出 ${result.exit}","output" to text))
                         ui.state("Codex 正在处理","终端退出码 ${result.exit}")
@@ -520,15 +533,21 @@ class ProbeActivity : Activity() {
             }
             ui.note(text,true)
             val input = JSONArray().put(obj("type" to "text","text" to text))
-            call("turn/start",obj("threadId" to id,"input" to input)) {
+            val args = obj("threadId" to id,"input" to input)
+            insights.applyTo(args)
+            call("turn/start",args) {
                 turn = it.optJSONObject("turn")?.optString("id")
+                turn?.let(insights::started)
                 ui.state("Codex 正在处理","等待回复或操作确认")
                 lock(true)
             }
         }
         session?.let { startTurn(it) } ?: call("thread/start",config()) {
             val id = it.optJSONObject("thread")?.str("id")
-            if (id.isNullOrEmpty()) disconnect("没有收到线程 ID") else startTurn(id)
+            if (id.isNullOrEmpty()) disconnect("没有收到线程 ID") else {
+                insights.thread(it)
+                startTurn(id)
+            }
         }
     }
 
@@ -590,7 +609,9 @@ class ProbeActivity : Activity() {
                     "commandExecution" -> ui.note("命令 · ${item.optString("status")} · ${item.optInt("exitCode",-1)}")
                 }
             }
+            "model/rerouted" -> insights.reroute(p)
             "thread/tokenUsage/updated" -> {
+                insights.usage(p)
                 val total = p.optJSONObject("tokenUsage")?.optJSONObject("total") ?: return
                 usage = "累计 token  输入 ${total.optLong("inputTokens")}  其中缓存 ${total.optLong("cachedInputTokens")}  输出 ${total.optLong("outputTokens")}"
                 ui.emit("usage",obj("text" to usage,"short" to "${total.optLong("inputTokens")+total.optLong("outputTokens")} tokens"))
@@ -599,6 +620,7 @@ class ProbeActivity : Activity() {
             "turn/completed" -> {
                 val result = p.optJSONObject("turn") ?: return
                 if (turn != null && result.optString("id") != turn) return
+                insights.finished(result)
                 val status = result.optString("status")
                 ui.complete()
                 turn = null
@@ -617,7 +639,7 @@ class ProbeActivity : Activity() {
     }
 
     private fun diagnostics() {
-        val report = "Codex Go 0.3.0-alpha.1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
+        val report = "Codex Go 0.4.0-alpha.1 · Android ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.firstOrNull()}\n" +
             "Ubuntu 24.04.5 · Codex 0.178.0\n$stage\n终端 $terminal\nChatGPT 登录 $logged\n最近错误 $lastIssue"
         val dialog = AlertDialog.Builder(this).setTitle("本机诊断").setMessage(report)
             .setPositiveButton("复制") { _,_ ->

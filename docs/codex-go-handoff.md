@@ -18,7 +18,7 @@
 
 ## 1. 找到正确的基线
 
-`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.3.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.3.0-alpha.1) 建工作分支。
+`main` 保存仓库首页与交接文档。可构建的 Android 代码在 [feature/codex-runtime](https://github.com/xhzren/codex-Go/tree/feature/codex-runtime)。`downloads/*` 为分发分支。要复现最近的测试版，可从 [0.4.0-alpha.1 源码标签](https://github.com/xhzren/codex-Go/tree/codex-go-v0.4.0-alpha.1) 建工作分支。
 
 ```bash
 git clone --branch feature/codex-runtime https://github.com/xhzren/codex-Go.git
@@ -42,14 +42,14 @@ git switch -c work/next-task
 
 ### 已发布在线版基线
 
-| 项目 | 0.3.0-alpha.1 构建值 |
+| 项目 | 0.4.0-alpha.1 构建值 |
 | --- | --- |
 | 包名 / ABI | `io.github.xhzren.codexgo.probe` / `arm64-v8a` |
-| 版本 | `0.3.0-alpha.1`，`versionCode=301`，最低 API 28，目标 API 28 |
+| 版本 | `0.4.0-alpha.1`，`versionCode=401`，最低 API 28，目标 API 28 |
 | 密钥 | PKCS#12，别名 `codexgo`，RSA 3072 位，证书主体 `CN=Codex Go Test` |
 | 签名证书 SHA-256 | `7e101fe9ab09f4583ab59c7a77c0c5edce016a27758066c5d8e203d39ed812fb` |
 | 在线版运行时标记 | `codex-0.178.0-1327fe9bfa01` |
-| 已发布 APK SHA-256 | `c85748f2f4f0cb81fadf4b762620afd9951cb379194aa50e111618a298b3a2bd` |
+| 已发布 APK SHA-256 | `1f50dc9bb281ee4e35f4cde9f1e4d6a1f953f8d7eeb076114a6a5f4c6ad60844` |
 
 证书指纹用于判断签名是否相同。APK 校验值只验证某个成品文件，重新编译时可能变化。下面的命令只导出公开证书并计算摘要。
 
@@ -150,6 +150,50 @@ test "$actual" = "$expected"
 - **完整包**使用 `CODEX_ONLINE=0 bash app/android/build-codex-probe.sh`，输出到 `runtime/.work/probe-apk/`。完整包内置 Codex，模型服务仍需联网。两种包的镜像标记不同，请勿把完整包当作在线包的直接升级版。
 - **新版号**先递增 `AndroidManifest.xml` 中的 `versionCode` 并更新 `versionName`，同步脚本输出文件名、`chat/chat.html`、`chat/chat.js` 的版本文案与 `ProbeActivity.kt` 诊断版本。保留包名。仅改客户端时无需更新 Codex 或 Ubuntu。
 
+### 0.4.0-alpha.1 模型、用量及电脑对照
+
+`Insights.kt` 从 `model/list` 提取可见的模型和推理选项，核对组合后在下一次 `turn/start` 传入 `model` 和 `effort`。未手动选择时省略这两个字段。切换会话后按 CLI 的返回值显示。会话中途发生 `model/rerouted` 时，在对应轮次标注实际转向。模型列表依据设备 CLI 和账号环境，内置列表不能保证服务端一定授予访问。
+
+仅在用户点刷新或记录起止时调用 `account/rateLimits/read`。兼容多组与旧版限额窗口，不传账号 ID、余额和原始错误到 WebView。模型列表和额度读取使用 `Rpc.optional`，15 秒超时只结束对应读取。令牌更新来自 `thread/tokenUsage/updated`。会话使用官方累计值，每轮合计同一 turn 内累计值不同的有效 last 记录。用量事件可能缺失，无法据此精确统计 HTTP 请求或扣费。终端统计以安卓兼容终端开始、退出与拒绝为准。
+
+`chat/insights.js` 在内存保留本次打开后的最近 20 轮，切换会话、项目、退出或重启会清空逐轮数据和对照记录。摘要含模型、轮次、终端统计和测试窗口百分比，不含账号、对话原文、命令或路径。复制后由用户自行保管剪贴板。
+
+#### 同账号真机验收
+
+1. 在手机和电脑上选择同一账号、模型和推理强度，在相同内容的测试项目新建会话。暂停同账号的其他任务，两端顺序执行。实际发送会使用订阅额度。
+2. 手机打开「模型与用量 → 电脑对照」，点「记录起点」。按顺序复制并手动发送三条共用任务。核对回复、上下文、命令和审批情况。等服务端用量更新后记录终点。测试期间不要切换会话。
+3. 再记录电脑端开始时同一窗口的剩余百分比，使用官方用量界面或支持的 `/status`。运行相同任务后记录结束值。在手机填入电脑前后剩余百分比。比较单位是百分点，不能用账号在手机端的起点代替电脑起点。
+4. 若窗口重置或其他任务同时使用额度，请重测。数值取整、更新延迟、模型改道、缓存和工具差异会影响结果。比较只描述这次观测，不能保证以后消耗相同。检查退出账号后不会残留上一个账号的窗口。
+
+#### 可复现的离线测试
+
+运行下列命令前先完成在线 APK 构建并设置 `apk`。主机 JVM 使用独立 Android JSON 测试依赖，APK 使用系统实现。测试脚本会在临时目录启动模拟服务，不读取真实 Codex 登录态。
+
+```bash
+src=app/android/app/src/codexProbe/kotlin
+jar=runtime/.work/android-json-test.jar
+curl -fsSL https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar -o "$jar"
+echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $jar" | sha256sum -c -
+runtime/.cache/probe/kotlinc/bin/kotlinc -cp "$jar" "$src"/{Conversations,Insights,Rpc}.kt runtime/tests/InsightsTest.kt -d runtime/.work/insights-test.jar
+java -cp "runtime/.work/insights-test.jar:runtime/.cache/probe/kotlinc/lib/kotlin-stdlib.jar:$jar" io.github.xhzren.codexgo.probe.InsightsTestKt
+python3 -I runtime/tests/verify_chat_ui.py "$apk"
+curl -fsSL https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-x86_64-unknown-linux-musl.tar.gz -o runtime/.work/pc.tar.gz
+echo "0509630fd2a65c6dd96b3bb6fdd7e3922c78899b324be86748f6fc3535b8705f  runtime/.work/pc.tar.gz" | sha256sum -c -
+tar xzf runtime/.work/pc.tar.gz -C runtime/.work codex-x86_64-unknown-linux-musl
+python3 -I runtime/tests/verify_codex_apk.py "$apk" --qemu "$(command -v qemu-aarch64)" --desktop runtime/.work/codex-x86_64-unknown-linux-musl
+```
+
+本次使用同版 0.178.0 ARM64 和 Linux x86_64 CLI，模拟服务接受测试模型参数 `gpt-5.5` 和 `medium`。下表统计模拟服务实际收到的请求。设备登录、真实推理、官方桌面图形界面与订阅计费不在模拟范围。模拟服务固定回复和 token 值，仅用于验证客户端统计。
+
+| 测试配置 | 两轮纯文本 | 一轮兼容终端 | 打开历史与恢复 |
+| --- | --- | --- | --- |
+| ARM64 CLI + 手机工具配置 | 2 次 | 2 次，工具结果包含测试文件 | 未新增请求 |
+| x86_64 CLI + 相同工具配置 | 2 次 | 2 次，结果同上 | 未新增请求 |
+| x86_64 CLI + 默认工具配置 | 2 次 | 未运行 | 未运行 |
+
+默认电脑配置与安卓配置的可用工具集合有差异。工具测试使用固定的 `pwd && ls -la` 和主机测试目录，真实安卓 PRoot 另行验收。
+
+
 ### 0.3.0-alpha.1 多项目测试
 
 `Workspace.kt` 管理项目显示名、选择、文件操作和安卓文件选择器。`ProjectFiles.kt` 验证目录与文件、检查保存冲突及流式导出 ZIP。`chat/workspace.js` 提供项目和文件界面。系统选择器只授予本次文档访问权，不请求广泛存储权限。项目目录与文件归本机应用所有，退出 ChatGPT 不会删除它们。
@@ -188,7 +232,7 @@ runtime/.cache/probe/kotlinc/bin/kotlinc app/android/app/src/codexProbe/kotlin/T
 
 `Guest.install()` 读取应用私有目录中 `ubuntu/.installed` 的运行时标记。标记匹配会立即复用已有容器，标记不同则停止安装，避免覆盖已有文件。它和 Android 签名校验相互独立。
 
-下面的检查适用于从 0.1.0 系列、0.2.0-alpha.1 或 0.3.0-alpha.1 在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
+下面的检查适用于从 0.1 到 0.4 系列已发布的在线版升级且无需更换运行时的版本。重新压缩镜像也可能改变哈希值。遇到差异应先查清原因并设计迁移，禁止手工改标记或删除旧容器来绕过检查。
 
 ```bash
 python3 - "$apk" <<'PY'
@@ -221,7 +265,8 @@ python3 -I runtime/tests/test_runtime_layers.py
 4. 验证纯文本、第二轮上下文、`pwd && ls -la` 的真实退出码与输出、单次批准与拒绝、停止和新会话。真实模型调用可能消耗额度。
 5. 在侧栏搜索、重命名、切换会话，重启后继续上次对话，核对上下文、代码复制、终端审批、取消删除与删除临时会话。确认切换账号后不自动打开上一账号的会话。
 6. 在两个项目分别创建同名 `test.txt`，内容各异。分别批准 `pwd && cat test.txt`，核对实际目录和内容。改名、切换、重启，核对各自上次会话。用系统选择器导入、取消、重复导入并导出 ZIP，在手机上解压核对内容。对照设置检查容器状态与容量。
-7. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
+7. 在「模型与用量」中刷新窗口、选择模型，按上方步骤记录两端结果。查询失败应仍能对话，退出后清空账户数据。
+8. 如果升级提示签名不兼容，首先核对签名和包名。如果提示镜像版本不同，检查运行时标记。两种情况都不要先清除数据。
 
 ## 5. 更新记录与发布到 GitHub
 

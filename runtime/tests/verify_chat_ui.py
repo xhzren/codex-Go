@@ -135,6 +135,59 @@ const x = "</code><script>bad()</script>"
     emit("storage", project=1024, ubuntu=1048576, free=2097152)
     assert "1.0 KiB" in page.locator("#capacity").inner_text()
     print("PASS: project switching, drafts, file browser, editor, transfer actions and storage")
+    page.click("#dismiss")
+    page.click("#counter")
+    assert page.locator("#insights").is_visible()
+    page.click("#refreshLimits")
+    assert last() == {"action": "limits"}
+    emit("limits", failed=True, windows=[])
+    assert "未取得" in page.inner_text("#statsBody")
+
+    def quota(used, reset=2000000000):
+        emit("limits", failed=False, time=1797573000000, windows=[
+             dict(bucket="codex", kind="primary", used=used, minutes=300, reset=reset)])
+
+    page.click("#refreshLimits")
+    quota(12)
+    assert "88% 剩余" in page.inner_text("#statsBody")
+    page.click("#adjustModel")
+    assert last() == {"action": "models"}
+    emit("catalog", rows=[dict(name="test-model", levels=["low", "medium"], level="low")])
+    page.select_option("#selectEffort", "medium")
+    page.click("#applyModel")
+    assert last() == dict(action="chooseModel", model="test-model", effort="medium")
+    emit("modelInfo", model="test-model", effort="medium", pending=True)
+    page.click("#compareTab")
+    page.click("#startSample")
+    quota(12)
+    page.click("#statsClose")
+    emit("meter", kind="start", model="test-model", effort="medium")
+    t = dict(input=100, cached=40, output=20, reasoning=12, total=120)
+    for mult in [1, 1, 2]:
+        emit("meter", kind="usage", last=t, total={k: mult*v for k, v in t.items()})
+    emit("meter", kind="terminal", status="started")
+    emit("meter", kind="terminal", status="exit", exit=0)
+    emit("meter", kind="finish", status="completed", ms=2150)
+    page.click("#counter")
+    page.click("#endSample")
+    quota(15)
+    page.locator(".checkpoint input").first.fill("84")
+    page.locator(".checkpoint input").last.fill("82")
+    assert "手机减电脑 1 个百分点" in page.inner_text("#statsBody")
+    page.click("#copySummary")
+    summary = last()["text"]
+    assert "输入 200 其中缓存 80" in summary and "用量更新 2 次" in summary
+    assert "成功 1" in summary and "test-model" in summary
+    assert "print(2)" not in summary and "main.py" not in summary
+    page.click("#endSample")
+    quota(3, reset=2100000000)
+    assert "无法比较" in page.inner_text("#statsBody")
+    assert not page.locator(".checkpoint input").count()
+    page.click("#overviewTab")
+    assert "240 tokens" in page.inner_text(".turnStats")
+    emit("clear", forget=True)
+    assert page.locator("#insights").is_hidden() and not page.inner_text("#statsBody")
+    print("PASS: quota errors and resets, model choice, deduplicated totals, terminal metrics, comparison and logout")
     assert not errors, errors
     print("PASS: offline chat, layouts, streaming, copy, stop, markup safety, search, paging and drafts")
 

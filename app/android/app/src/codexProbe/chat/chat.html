@@ -62,7 +62,7 @@
 <textarea id="input" rows="1" placeholder="给 Codex 发消息" maxlength="64000" aria-label="消息"></textarea>
 <div class="line">
 <button id="location"><span data-icon="folder"></span><span id="projectLabel">默认项目</span></button>
-<button id="counter" aria-label="查看本次用量"></button>
+<button id="counter" aria-label="模型与用量">用量</button>
 <button id="send" class="icon" aria-label="发送" data-icon="up"></button>
 </div>
 </div>
@@ -78,7 +78,7 @@
 <button class="primary" id="fresh"><span data-icon="plus"></span>新会话</button>
 <div id="filter"><span data-icon="search"></span><input type="search" id="query" placeholder="搜索标题和消息" maxlength="100"></div>
 <div id="threads"></div>
-<button class="option" id="settings"><span data-icon="gear"></span>设置<span class="version">v0.3.0 α1</span></button>
+<button class="option" id="settings"><span data-icon="gear"></span>设置<span class="version">v0.4.0 α1</span></button>
 </aside>
 <section id="sheet" hidden>
 <div class="handle"></div>
@@ -96,6 +96,12 @@
 <textarea id="editor" wrap="off" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="文本编辑器" hidden></textarea>
 <div id="discard" hidden><span>放弃未保存的修改？</span><button id="keep">继续编辑</button><button class="danger" id="drop">放弃</button></div>
 <div id="deskFoot"></div>
+</section>
+<section id="insights" hidden>
+<div class="bar" id="statsHead"><h2>模型与用量</h2><button id="copySummary">复制摘要</button>
+<button class="icon" id="statsClose" data-icon="close" aria-label="关闭用量"></button></div>
+<div id="statsTabs"><button id="overviewTab">用量概览</button><button id="compareTab">电脑对照</button></div>
+<div id="statsBody"></div>
 </section>
 <div id="toast" role="status" hidden></div>
 <script>@@SCRIPT@@</script>

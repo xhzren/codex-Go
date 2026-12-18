@@ -18,6 +18,7 @@ for library, version, files in [
         for f in files:
             parts.append(t.extractfile("package/" + f).read().decode())
 parts.append((web / "workspace.js").read_text())
+parts.append((web / "insights.js").read_text())
 parts.append((web / "chat.js").read_text())
 script = "\n;\n".join(parts).replace("\r\n", "\n").replace("\r", "\n")
 assert "</script" not in script.lower()

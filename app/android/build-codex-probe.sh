@@ -77,7 +77,7 @@ if [[ ! -f "$keys/sign.p12" ]]; then
     keytool -genkeypair -keystore "$keys/sign.p12" -storepass:file "$keys/pass" -alias codexgo \
         -keyalg RSA -keysize 3072 -dname 'CN=Codex Go Test' -validity 3650
 fi
-apk="$out/Codex-Go-0.3.0-alpha.1-arm64$suffix.apk"
+apk="$out/Codex-Go-0.4.0-alpha.1-arm64$suffix.apk"
 "$b/apksigner" sign --ks "$keys/sign.p12" --ks-pass file:"$keys/pass" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "$apk" "$out/aligned.apk"
 "$b/apksigner" verify --verbose --print-certs "$apk"
 (cd "$out"; sha256sum "$(basename "$apk")" > SHA256SUMS.txt)

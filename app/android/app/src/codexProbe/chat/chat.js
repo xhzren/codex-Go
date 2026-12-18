@@ -136,8 +136,9 @@ function option(label,ic,fn,disabled=false,danger=false){
 }
 function settings(){
  sheet('设置');
- el('options').append(make('div','info','Codex Go   ·   v0.3.0-alpha.1\nUbuntu 24.04.5   /   Codex CLI 0.178.0\n'+state.status+'\n'+(usage||state.detail||'')));
+ el('options').append(make('div','info','Codex Go   ·   v0.4.0-alpha.1\nUbuntu 24.04.5   /   Codex CLI 0.178.0\n'+state.status+'\n'+(usage||state.detail||'')));
  workspace.settings();
+ option('模型与用量','code',insights.open,!state.logged);
  option(state.action,'user',()=>send('account'),state.busy,state.logged);
  option('检查终端','terminal',()=>send('check'),!state.online||state.busy);
  option('运行诊断','gear',()=>send('diagnostics'));
@@ -180,7 +181,7 @@ function threads(p){
 function drawer(){overlay('drawer');query.value='';list()}
 query.oninput=()=>{request++;el('threads').textContent='';clearTimeout(searchTimer);searchTimer=setTimeout(()=>list(),300)};
 el('menu').onclick=el('session').onclick=drawer;
-el('more').onclick=el('settings').onclick=el('counter').onclick=settings;
+el('more').onclick=el('settings').onclick=settings;
 el('new').onclick=el('fresh').onclick=()=>{close();send('new')};
 el('login').onclick=()=>send('account');
 el('shade').onclick=el('closeDrawer').onclick=el('dismiss').onclick=close;
@@ -189,26 +190,28 @@ el('earlier').onclick=()=>{el('earlier').disabled=true;send('older',{id:session,
 let x=0,y=0;
 document.addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY},{passive:true});
 document.addEventListener('touchend',e=>{
- if(!el('desk').hidden)return;
+ if(!el('desk').hidden||!el('insights').hidden)return;
  const dx=e.changedTouches[0].clientX-x;
  if(Math.abs(e.changedTouches[0].clientY-y)>55)return;
  if(!el('drawer').hidden&&dx< -65)close();
  else if(el('shade').hidden&&x<32&&dx>75)drawer()
 },{passive:true});
 const workspace=workspacePanel({el,make,send,icon,toast,close,option,state:()=>state});
-window.backPanel=()=>{if(workspace.back())return true;if(el('shade').hidden)return false;close();return true};
+const insights=usagePanel({el,make,send,close,state:()=>state,toast,icon});
+window.backPanel=()=>{if(insights.back()||workspace.back())return true;if(el('shade').hidden)return false;close();return true};
 window.receive=(event,p)=>{
  switch(event){
+ case 'limits':case 'catalog':case 'meter':case 'modelInfo':insights.receive(event,p);break;
  case 'projects':draftProject=p.id;workspace.receive(event,p);break;
  case 'storage':case 'fileBusy':case 'files':workspace.receive(event,p);break;
- case 'state':setState(p);workspace.update();break;
+ case 'state':setState(p);workspace.update();insights.receive(event,p);break;
  case 'toast':toast(p.text);break;
  case 'notice':el('noticeText').textContent=p.text;el('notice').hidden=false;break;
  case 'threads':threads(p);break;
  case 'clear':
   if(p.forget){drafts.clear();el('threads').textContent='';el('options').textContent='';query.value='';close()}else if(session||p.id||p.project)drafts.set(draftKey(),input.value);else drafts.delete(draftKey());
   if(p.project)draftProject=p.project;
-  session=p.id||'';input.value=drafts.get(draftKey())||'';fit();usage='';el('counter').textContent='';
+  session=p.id||'';input.value=drafts.get(draftKey())||'';fit();usage='';insights.receive(event,p);
   el('title').textContent=p.title||'Codex Go';stream=null;pending=null;box.textContent='';
   el('earlier').hidden=true;el('noticeText').textContent='';el('notice').hidden=true;el('jump').hidden=true;bottom(true);break;
  case 'title':if(!session)drafts.delete(draftKey());session=p.id;el('title').textContent=p.title;break;

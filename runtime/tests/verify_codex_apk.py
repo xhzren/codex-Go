@@ -102,24 +102,31 @@ class Fixture(BaseHTTPRequestHandler):
             self.wfile.flush()
 
 
-def run_fixture(directory, binary, host, settings, qemu, server):
+def run_fixture(directory, binary, host, settings, qemu, server, desktop=None, stock=False):
     server.test = None
     # A QEMU guest cannot exec another ARM64 ELF on x86 without binfmt_misc.
     # Only this temporary test directory uses a wrapper, never the Android APK.
-    qemu = str(Path(shutil.which(qemu)).resolve())
-    native_host = directory / "host.arm64"
-    native_host.write_bytes(host)
-    native_host.chmod(0o700)
-    wrapper = directory / "codex-code-mode-host"
-    wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([qemu, str(native_host)]) + ' "$@"\n')
-    wrapper.chmod(0o700)
-    home = directory / ".codex"
+    if desktop:
+        command = [str(desktop), "app-server"]
+        arch = "desktop-default" if stock else "desktop-matched"
+    else:
+        arch = "arm64"
+        qemu = str(Path(shutil.which(qemu)).resolve())
+        native_host = directory / "host.arm64"
+        native_host.write_bytes(host)
+        native_host.chmod(0o700)
+        wrapper = directory / "codex-code-mode-host"
+        wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([qemu, str(native_host)]) + ' "$@"\n')
+        wrapper.chmod(0o700)
+        exe = directory / "codex"
+        exe.write_bytes(binary)
+        exe.chmod(0o700)
+        command = [qemu, str(exe), "app-server"]
+    home = directory / (".codex-" + arch)
     home.mkdir()
-    exe = directory / "codex"
-    exe.write_bytes(binary)
-    exe.chmod(0o700)
+    settings = json.loads(json.dumps(settings))
     (home / "config.toml").write_text(f"""model_provider = "fixture"
-model = "gpt-5.4"
+model = "gpt-5.5"
 [model_providers.fixture]
 name = "Fixture"
 base_url = "http://127.0.0.1:{server.server_port}/v1"
@@ -130,7 +137,7 @@ stream_max_retries = 0
     env = dict(HOME=str(directory), CODEX_HOME=str(home), PATH=os.environ["PATH"],
                LANG="C.UTF-8", SHELL="/bin/sh")
     def launch():
-        return subprocess.Popen([qemu, exe, "app-server"], cwd=directory, env=env,
+        return subprocess.Popen(command, cwd=directory, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     proc = launch()
@@ -151,23 +158,43 @@ stream_max_retries = 0
         return obj["result"]
 
     def initialize():
-        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.3.0-alpha.1"))
+        call(1, "initialize", capabilities=dict(experimentalApi=True), clientInfo=dict(name="codex_go_probe", title="Codex Go", version="0.4.0-alpha.1"))
         print('{"method":"initialized"}', file=proc.stdin, flush=True)
 
     try:
         initialize()
         assert call(2, "account/read").get("account") is None
-        th = call(3, "thread/start", cwd=str(directory), **settings)["thread"]["id"]
+        models = call(80, "model/list", limit=100, includeHidden=False)["data"]
+        assert any(m["model"] == "gpt-5.5" and any(e["reasoningEffort"] == "medium"
+                   for e in m["supportedReasoningEfforts"]) for m in models)
+        print(json.dumps(dict(id=81, method="account/rateLimits/read",
+                              params={"excludeResetCreditDetails": True})), file=proc.stdin, flush=True)
+        assert "error" in wait(lambda m: m.get("id") == 81)  # isolated fixture has no account
+        assert not server.calls
+        profile = {} if stock else settings
+        th = call(3, "thread/start", cwd=str(directory), **profile)["thread"]["id"]
+        prompts = ["请只回复 CODEX_OK，不调用工具。", "请只复述你上一条回复，不调用工具。"]
+        compare = []
         for i in range(2):
-            call(4+i, "turn/start", threadId=th, input=[dict(type="text", text=f"Hello test {i}")])
+            call(4+i, "turn/start", threadId=th, model="gpt-5.5", effort="medium",
+                 input=[dict(type="text", text=prompts[i])])
             out = wait(lambda msg: msg.get("method") == "turn/completed")
             assert out["params"]["turn"]["status"] == "completed", out
             assert len(server.calls) == i + 1
+            payload = json.loads(server.calls[-1])
+            assert payload["model"] == "gpt-5.5" and payload["reasoning"]["effort"] == "medium"
+            count = [m["params"]["tokenUsage"] for m in seen if m.get("method") == "thread/tokenUsage/updated"]
+            assert len(count) == i+1 and count[-1]["last"]["cachedInputTokens"] == 50
+            assert count[-1]["total"]["totalTokens"] == 120*(i+1)
+            compare.append(dict(requests=1, updates=1, tools=len(payload["tools"]),
+                                body_bytes=len(server.calls[-1]), status=out["params"]["turn"]["status"]))
         assert any(m.get("method") == "thread/tokenUsage/updated" for m in seen)
         assert any(m.get("method") == "item/agentMessage/delta" for m in seen)
         turns = call(6, "thread/turns/list", threadId=th, limit=12, itemsView="full", sortDirection="desc")
         assert len(turns["data"]) == 2
-        print("PASS: ARM64 app-server, two turns, two fixture requests, streaming, token usage")
+        print("PASS:", arch, "models, optional quota error, two turns, streaming, usage", compare)
+        if stock:
+            return compare
         # Restart the actual ARM64 server against its own on-disk history.
         args = dict(cwd=str(directory), currentAccountOnly=True, limit=40, sortKey="updated_at",
                     sourceKinds=["appServer", "cli", "vscode"])
@@ -181,7 +208,7 @@ stream_max_retries = 0
         assert len(matches) == 1 and matches[0]["id"] == th and matches[0]["name"] == "测试标题"
         assert call(34, "thread/list", searchTerm="测试标题", **args)["data"][0]["id"] == th
         scoped = {k: v for k, v in args.items() if k != "cwd"}
-        hits = call(35, "thread/search", searchTerm="Hello", **scoped)["data"]
+        hits = call(35, "thread/search", searchTerm="CODEX_OK", **scoped)["data"]
         assert hits[0]["thread"]["id"] == th
         cfg = {k: v for k, v in settings.items() if k != "dynamicTools"}
         restored = call(36, "thread/resume", threadId=th, excludeTurns=True, cwd=str(directory), **cfg)
@@ -189,7 +216,7 @@ stream_max_retries = 0
         opts = dict(threadId=th, limit=1, itemsView="full", sortDirection="desc")
         latest = call(37, "thread/turns/list", **opts)
         first = call(38, "thread/turns/list", cursor=latest["nextCursor"], **opts)
-        assert "Hello test 0" in str(first["data"]) and "Hello test 1" in str(latest["data"])
+        assert prompts[0] in str(first["data"]) and prompts[1] in str(latest["data"])
         assert len(server.calls) == 2, "History operations must not submit a turn"
         call(39, "turn/start", threadId=th, input=[dict(type="text", text="go again")])
         assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
@@ -197,7 +224,7 @@ stream_max_retries = 0
         assert "android_terminal" in str(json.loads(server.calls[-1])["tools"])
         # The Android app keeps a stable path per project and scopes local history by cwd.
         second = directory / "projects" / "p01ab23456789"
-        second.mkdir(parents=True)
+        second.mkdir(parents=True, exist_ok=True)
         config_b = json.loads(json.dumps(settings).replace("/root/project", str(second)))
         args_b = {**args, "cwd": str(second)}
         t2 = call(50, "thread/start", cwd=str(second), **config_b)["thread"]
@@ -205,7 +232,7 @@ stream_max_retries = 0
         bid = t2["id"]
         call(51, "turn/start", threadId=bid, input=[dict(type="text", text="Second workspace only")])
         assert wait(lambda m: m.get("method") == "turn/completed")["params"]["turn"]["status"] == "completed"
-        assert "Hello test" not in str(json.loads(server.calls[-1])["input"])
+        assert "CODEX_OK" not in str(json.loads(server.calls[-1])["input"])
         call(52, "thread/name/set", threadId=bid, name="独立项目")
         assert [r["id"] for r in call(53, "thread/list", **args)["data"]] == [th]
         assert [r["id"] for r in call(54, "thread/list", **args_b)["data"]] == [bid]
@@ -223,14 +250,18 @@ stream_max_retries = 0
         assert not call(41, "thread/list", **args)["data"]
         print("PASS: rename, restart, list, search, resume, pagination, request counts, terminal retained, delete")
         project = directory / "project"
-        project.mkdir()
+        project.mkdir(exist_ok=True)
         (project / "from-disk.txt").touch()
         for i, mode in enumerate(("direct", "code", "denied")):
+            if desktop and mode != "direct":
+                break
+            previous = len(server.calls)
+            begin = len(seen)
             server.test = mode
             if mode != "direct":
                 settings["config"]["features.code_mode_only"] = True
             tid = call(10+i, "thread/start", cwd=str(project), **settings)["thread"]["id"]
-            turn = call(20+i, "turn/start", threadId=tid, input=[dict(type="text", text="test")])["turn"]
+            turn = call(20+i, "turn/start", threadId=tid, model="gpt-5.5", effort="medium", input=[dict(type="text", text="pwd && ls -la")])["turn"]
             msg = wait(lambda m: m.get("method") in ("item/tool/call", "turn/completed"))
             assert msg["method"] == "item/tool/call", msg
             params = msg["params"]
@@ -250,7 +281,13 @@ stream_max_retries = 0
                 assert str(project) in answer and "from-disk.txt" in answer, answer
             else:
                 assert "declined" in answer and "from-disk.txt" not in answer, answer
-            print("PASS: terminal RPC", mode)
+            updates = [m["params"]["tokenUsage"] for m in seen[begin:] if m.get("method") == "thread/tokenUsage/updated"]
+            assert len(server.calls) - previous == len(updates) == 2
+            assert sum(u["last"]["totalTokens"] for u in updates) == updates[-1]["total"]["totalTokens"] == 240
+            if mode == "direct":
+                compare.append(dict(requests=2, updates=2, result="from-disk.txt", status="completed"))
+            print("PASS:", arch, "terminal RPC", mode, "two requests, two usage updates")
+        return compare
     finally:
         proc.kill()
         proc.wait()
@@ -260,6 +297,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("apk")
     parser.add_argument("--qemu")
+    parser.add_argument("--desktop", type=Path, help="Optional matching x86_64 Codex 0.178.0 binary for local fixture comparison")
     parser.add_argument("--codex-archive", default="runtime/.cache/codex/0.178.0.tar.gz")
     args = parser.parse_args()
     data = check_package(args.apk, args.codex_archive)
@@ -273,6 +311,16 @@ if __name__ == "__main__":
             server.calls = []
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                run_fixture(Path(tmp), *data, args.qemu, server)
+                mobile = run_fixture(Path(tmp), *data, args.qemu, server)
+                if args.desktop:
+                    desktop = args.desktop.resolve()
+                    assert "0.178.0" in subprocess.check_output([desktop, "--version"], text=True)
+                    for stock in (False, True):
+                        server.calls.clear()
+                        pc = run_fixture(Path(tmp), *data, args.qemu, server, desktop, stock)
+                        for a, b in zip(mobile, pc):
+                            for key in ("requests", "updates", "status", "result"):
+                                assert a.get(key) == b.get(key)
+                    print("PASS: controlled cross-architecture request counts. Usage values are synthetic.")
             finally:
                 server.shutdown()

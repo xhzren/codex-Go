@@ -65,13 +65,24 @@ internal class Rpc(
         }
     }
 
-    fun call(method: String, params: JSONObject = obj(), done: (JSONObject) -> Unit) {
+    fun call(method: String, params: JSONObject = obj(), done: (JSONObject) -> Unit) =
+        request(method,params,false,done)
+
+    // A failed account or model lookup must not tear down a running turn.
+    fun optional(method: String, params: JSONObject, done: (JSONObject) -> Unit) =
+        request(method,params,true,done)
+
+    private fun request(method: String, params: JSONObject, optional: Boolean, done: (JSONObject) -> Unit) {
         if (closed) return
         val id = ++seq
         pending[id] = done
         send(obj("id" to id,"method" to method,"params" to params))
-        later(45000) {
-            if (pending.remove(id) != null && !closed) failure("$method 超时，未重发")
+        later(if (optional) 15000L else 45000L) {
+            val waiting = pending.remove(id)
+            if (waiting != null && !closed) {
+                if (optional) waiting(obj("error" to obj("code" to -1)))
+                else failure("$method 超时，未重发")
+            }
         }
     }
 
